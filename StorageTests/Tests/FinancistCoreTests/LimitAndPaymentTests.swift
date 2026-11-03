@@ -51,7 +51,7 @@ final class LimitAndPaymentTests: XCTestCase {
         XCTAssertEqual(reopened.monthlyLimit, MonthlyLimit(amount: 30_000, currency: .lira))
         XCTAssertEqual(reopened.vault.expenses.first?.payment, .cash)
         XCTAssertEqual(reopened.lastPayment, .cash)
-        XCTAssertEqual(reopened.vault.schemaVersion, 4)
+        XCTAssertEqual(reopened.vault.schemaVersion, Vault.currentSchema)
 
         reopened.monthlyLimit = MonthlyLimit(amount: 0, currency: .lira)
         XCTAssertNil(reopened.monthlyLimit, "Zero means no limit")

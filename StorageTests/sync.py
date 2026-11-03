@@ -16,6 +16,7 @@ def no_ui(s):
 
 copy('Models/Currency.swift')
 copy('Models/Expense.swift')
+copy('Models/Income.swift')
 copy('Models/VaultMerge.swift')
 copy('Models/Trial.swift')
 copy('Models/Place.swift')

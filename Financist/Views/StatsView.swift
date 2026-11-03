@@ -25,6 +25,7 @@ struct StatsContent: View {
     @State private var selectedDay: Date?
     @State private var editing: Expense?
     @State private var addingOn: PresetDay?
+    @State private var editingIncome: Income?
     private let showsPicker: Bool
 
     init(period: StatsPeriod, anchor: Date, showsPicker: Bool = true) {
@@ -36,6 +37,7 @@ struct StatsContent: View {
     var body: some View {
         let report = StatsReport(all: store.vault.expenses, period: period, anchor: anchor,
                                  currency: store.displayCurrency, category: { store.category(for: $0) })
+        let income = incomeReport(report)
         List {
             if showsPicker {
                 Section {
@@ -53,6 +55,10 @@ struct StatsContent: View {
                     shift($0)
                 }
                 .listRowBackground(Color.clear)
+            }
+
+            if !income.incomes.isEmpty {
+                incomeSections(report, income)
             }
 
             if report.total == 0 {
@@ -161,9 +167,58 @@ struct StatsContent: View {
         }
         .onChange(of: anchor) { selectedDay = nil }
         .sheet(item: $editing) { ExpenseDetailView(expense: $0) }
+        .sheet(item: $editingIncome) { IncomeFormView(income: $0) }
         .fullScreenCover(item: $addingOn) { AddExpenseView(presetDate: $0.date) }
         .onAppear(perform: applyJump)
         .onChange(of: store.statsJump) { applyJump() }
+    }
+
+    private func incomeReport(_ report: StatsReport) -> IncomeReport {
+        let previousStart = Calendar.current.date(byAdding: period.component, value: -1, to: report.interval.start)
+        let previous = previousStart.flatMap { Calendar.current.dateInterval(of: period.component, for: $0) }
+        return IncomeReport(all: store.vault.incomes, interval: report.interval, previous: previous,
+                            currency: report.currency, source: { store.incomeSource(for: $0) })
+    }
+
+    /// Доходы периода: получено, потрачено, что осталось и откуда пришли деньги.
+    @ViewBuilder
+    private func incomeSections(_ report: StatsReport, _ income: IncomeReport) -> some View {
+        let currency = report.currency
+        let left = income.total - report.total
+        Section("Доходы и остаток") {
+            MoneyLine(title: "Получено", value: "+" + currency.format(income.total.rounded(scale: 0)), color: palette.accent)
+            MoneyLine(title: "Потрачено", value: "−" + currency.format(report.total.rounded(scale: 0)), color: .spendInk)
+            VStack(alignment: .leading, spacing: 4) {
+                MoneyLine(title: left >= 0 ? "Осталось" : "Траты больше дохода",
+                          value: currency.format(abs(left).rounded(scale: 0)),
+                          color: left >= 0 ? palette.accent : .spendInk, big: true)
+                if let saved = income.savedShare(spent: report.total), saved > 0 {
+                    Text("Отложено \(Int((saved * 100).rounded()))% дохода")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                if let trend = income.trendText(periodWord: period == .month ? "прошлом месяце" : "прошлом году") {
+                    Text(trend)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        Section("Откуда доходы") {
+            ForEach(income.bySource) { item in
+                NavigationLink {
+                    IncomeListView(title: item.source.name, ids: item.ids)
+                } label: {
+                    ShareRow(icon: CategoryIcon(category: item.source), title: item.source.name,
+                             value: currency.format(item.total.rounded(scale: 0)),
+                             share: item.share, color: item.source.color)
+                }
+            }
+            ForEach(income.incomes.prefix(5)) { item in
+                Button { editingIncome = item } label: { IncomeRow(income: item, showDate: true) }
+                    .tint(Color.primary)
+            }
+        }
     }
 
     /// Календарь месяца: нажали на день — ниже его траты и «Добавить на этот день».
@@ -445,5 +500,26 @@ struct MonthsHistoryView: View {
         }
         .navigationTitle("Все месяцы")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// «Получено +1 200 $» — подпись слева, сумма справа своим цветом.
+private struct MoneyLine: View {
+    let title: String
+    let value: String
+    let color: Color
+    var big = false
+
+    var body: some View {
+        AdaptiveRow {
+            Text(title)
+                .font(big ? .headline : .body)
+            Spacer(minLength: 0)
+            Text(value)
+                .font(big ? .title2.weight(.bold) : .body.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(color)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

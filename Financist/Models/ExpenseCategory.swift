@@ -83,7 +83,7 @@ enum CategoryPalette {
         "bag.fill", "tshirt.fill", "shoe.fill", "gift.fill", "party.popper.fill", "film.fill",
         "book.fill", "newspaper.fill", "graduationcap.fill", "pawprint.fill", "figure.walk",
         "dumbbell.fill", "scissors", "comb.fill", "wrench.and.screwdriver.fill", "hammer.fill",
-        "creditcard.fill", "banknote.fill", "building.columns.fill", "arrow.triangle.2.circlepath", "hands.and.sparkles.fill",
+        "creditcard.fill", "banknote.fill", "building.columns.fill", "briefcase.fill", "key.fill", "arrow.triangle.2.circlepath", "hands.and.sparkles.fill",
         "sparkles", "star.fill", "ellipsis.circle.fill",
     ]
 }

@@ -80,9 +80,31 @@ struct CityGreeting: View {
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                 }
+                // Примерный баланс — под курсом и крупнее его.
+                if let balance = store.balance {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Примерный баланс")
+                            .font(.caption.weight(.semibold))
+                            .opacity(0.85)
+                        Text(store.displayCurrency.format(balance.balance.rounded(scale: 0)))
+                            .font(.title2.weight(.bold))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                    }
+                    .padding(.top, 6)
+                    .accessibilityElement(children: .combine)
+                }
             }
             .foregroundStyle(onLightSky ? Color(red: 0.11, green: 0.2, blue: 0.31) : Color.white)
-            .shadow(color: onLightSky ? .white.opacity(0.6) : .black.opacity(0.45), radius: 2, y: 1)
+            .shadow(color: onLightSky ? .white.opacity(0.7) : .black.opacity(0.6), radius: 2, y: 1)
+            // Мягкая подложка за текстом: белые звёзды и светлые детали картинки не мешают читать.
+            // Края размыты — выглядит как лёгкая тень неба, а не как плашка.
+            .background {
+                RoundedRectangle(cornerRadius: 24)
+                    .fill(onLightSky ? Color.white.opacity(0.42) : Color.black.opacity(0.38))
+                    .padding(-14)
+                    .blur(radius: 14)
+            }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
         }

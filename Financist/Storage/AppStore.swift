@@ -488,6 +488,82 @@ final class AppStore {
             .total(in: currency)
     }
 
+    // MARK: Доходы
+
+    func incomeSource(for id: UUID) -> ExpenseCategory {
+        vault.incomeSources.first { $0.id == id } ?? .unknown
+    }
+
+    @discardableResult
+    func addIncome(amount: Decimal, currency: Currency, sourceID: UUID, note: String, date: Date) -> Income {
+        let day = ratesForDay(date, currency: currency)
+        let income = Income(date: date, amount: amount, currency: currency, sourceID: sourceID,
+                            note: note.trimmingCharacters(in: .whitespacesAndNewlines),
+                            rates: day.rates, ratesPending: !day.exact)
+        upsert(income)
+        return income
+    }
+
+    func upsert(_ income: Income) {
+        if let index = vault.incomes.firstIndex(where: { $0.id == income.id }) {
+            vault.incomes[index] = income
+        } else {
+            vault.incomes.append(income)
+        }
+        persist()
+    }
+
+    /// Доход удаляется насовсем (после вопроса); старый файл переноса его не вернёт.
+    func deleteIncome(id: UUID) {
+        vault.incomes.removeAll { $0.id == id }
+        if !vault.removedIncomeIDs.contains(id) { vault.removedIncomeIDs.append(id) }
+        persist()
+    }
+
+    func upsertIncomeSource(_ source: ExpenseCategory) {
+        if let index = vault.incomeSources.firstIndex(where: { $0.id == source.id }) {
+            vault.incomeSources[index] = source
+        } else {
+            vault.incomeSources.append(source)
+        }
+        persist()
+    }
+
+    /// Удалить источник: его доходы переходят в «Другое». Последний источник не удаляется.
+    func deleteIncomeSources(ids: [UUID]) {
+        let removing = Set(ids)
+        guard vault.incomeSources.count > removing.count else { return }
+        vault.incomeSources.removeAll { removing.contains($0.id) }
+        if vault.incomes.contains(where: { removing.contains($0.sourceID) }) {
+            let fallback: ExpenseCategory
+            if let other = vault.incomeSources.first(where: { $0.name == ExpenseCategory.otherName }) {
+                fallback = other
+            } else {
+                fallback = ExpenseCategory(name: ExpenseCategory.otherName, symbol: "ellipsis.circle.fill", colorName: "gray")
+                vault.incomeSources.append(fallback)
+            }
+            for index in vault.incomes.indices where removing.contains(vault.incomes[index].sourceID) {
+                vault.incomes[index].sourceID = fallback.id
+            }
+        }
+        persist()
+    }
+
+    func incomeCount(in sourceID: UUID) -> Int {
+        vault.incomes.filter { $0.sourceID == sourceID }.count
+    }
+
+    func earnedThisMonth(in currency: Currency, now: Date = .now) -> Decimal {
+        vault.incomes
+            .filter { Calendar.current.isDate($0.date, equalTo: now, toGranularity: .month) }
+            .total(in: currency)
+    }
+
+    /// Примерный баланс в валюте итогов; nil — доходов ещё нет.
+    var balance: BalanceSummary? {
+        BalanceSummary(incomes: vault.incomes, expenses: vault.expenses, currency: displayCurrency)
+    }
+
     // MARK: Лимит на месяц
 
     /// Лимит трат на месяц; nil — без лимита. Ноль и меньше — тоже без лимита.
@@ -733,12 +809,13 @@ final class AppStore {
 
     /// Траты с примерным курсом получают точный курс своего дня.
     private func resolvePendingRates(force: Bool) async {
-        guard vault.expenses.contains(where: \.ratesPending) else { return }
+        guard vault.expenses.contains(where: \.ratesPending) || vault.incomes.contains(where: \.ratesPending) else { return }
         if !force, let last = lastPendingAttempt, Date.now.timeIntervalSince(last) < 30 * 60 { return }
         lastPendingAttempt = .now
 
         let today = RateDay.key(.now)
-        let missing = Set(vault.expenses.filter(\.ratesPending).map { RateDay.key($0.date) })
+        let missing = Set(vault.expenses.filter(\.ratesPending).map { RateDay.key($0.date) }
+                          + vault.incomes.filter(\.ratesPending).map { RateDay.key($0.date) })
             .filter { vault.rateHistory[$0] == nil && $0 <= today }
         // Не больше 10 дней за раз, сначала самые свежие.
         for day in missing.sorted(by: >).prefix(10) {
@@ -754,6 +831,13 @@ final class AppStore {
             rates[.usd] = 1
             vault.expenses[index].rates = rates
             vault.expenses[index].ratesPending = false
+            changed = true
+        }
+        for index in vault.incomes.indices where vault.incomes[index].ratesPending {
+            guard var rates = vault.rateHistory[RateDay.key(vault.incomes[index].date)] else { continue }
+            rates[.usd] = 1
+            vault.incomes[index].rates = rates
+            vault.incomes[index].ratesPending = false
             changed = true
         }
         if changed { persist() }

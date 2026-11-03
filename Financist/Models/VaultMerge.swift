@@ -8,7 +8,7 @@ extension Vault {
     mutating func merge(_ incoming: Vault) -> Int {
         // Новый телефон: своих трат нет — берём всё из файла целиком (с категориями и настройками),
         // оставляя только местную настройку блокировки.
-        if expenses.isEmpty && trash.isEmpty && recurring.isEmpty && trials.isEmpty {
+        if expenses.isEmpty && trash.isEmpty && recurring.isEmpty && trials.isEmpty && incomes.isEmpty {
             let lock = lockEnabled
             self = incoming
             lockEnabled = lock
@@ -63,6 +63,29 @@ extension Vault {
         if monthlyLimit == nil { monthlyLimit = incoming.monthlyLimit }
         // Убранное из «Недавних» на любом из телефонов остаётся убранным.
         hiddenRecents.merge(incoming.hiddenRecents) { max($0, $1) }
+        // Доходы: источники — как категории (тот же id или то же название); доходы — по id,
+        // удалённые на любом из телефонов не возвращаются.
+        var sourceMap: [UUID: UUID] = [:]
+        for source in incoming.incomeSources {
+            if incomeSources.contains(where: { $0.id == source.id }) {
+                sourceMap[source.id] = source.id
+            } else if let same = incomeSources.first(where: { Self.sameName($0.name, source.name) }) {
+                sourceMap[source.id] = same.id
+            } else {
+                incomeSources.append(source)
+                sourceMap[source.id] = source.id
+            }
+        }
+        let removedIncomes = Set(removedIncomeIDs).union(incoming.removedIncomeIDs)
+        removedIncomeIDs = Array(removedIncomes)
+        var knownIncomes = Set(incomes.map(\.id)).union(removedIncomes)
+        for income in incoming.incomes where !knownIncomes.contains(income.id) {
+            var copy = income
+            copy.sourceID = sourceMap[income.sourceID] ?? income.sourceID
+            incomes.append(copy)
+            knownIncomes.insert(income.id)
+        }
+        incomes.removeAll { removedIncomes.contains($0.id) }
         // Пробные подписки: новые добавляем; решение, принятое на другом телефоне, переносим сюда,
         // а принятое здесь не отменяется.
         for trial in incoming.trials {

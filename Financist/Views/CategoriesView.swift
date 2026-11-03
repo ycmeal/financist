@@ -63,14 +63,19 @@ struct CategoryEditView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var category: ExpenseCategory
     @FocusState private var nameFocused: Bool
+    /// true — это источник дохода (Настройки → «Источники дохода» или «Свой» при вводе дохода).
+    private let isIncome: Bool
     private let onSave: (ExpenseCategory) -> Void
 
-    init(category: ExpenseCategory, onSave: @escaping (ExpenseCategory) -> Void = { _ in }) {
+    init(category: ExpenseCategory, income: Bool = false, onSave: @escaping (ExpenseCategory) -> Void = { _ in }) {
         _category = State(initialValue: category)
+        isIncome = income
         self.onSave = onSave
     }
 
-    private var isNew: Bool { !store.vault.categories.contains { $0.id == category.id } }
+    private var isNew: Bool {
+        !(isIncome ? store.vault.incomeSources : store.vault.categories).contains { $0.id == category.id }
+    }
     private var trimmedName: String { category.name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
@@ -83,7 +88,7 @@ struct CategoryEditView: View {
                             .focused($nameFocused)
                     }
                 } footer: {
-                    Text("Например: «Рынок», «Бензин», «Внуки».")
+                    Text(isIncome ? "Например: «Аренда (Турция)», «Аренда (ОАЭ)», «АС»." : "Например: «Рынок», «Бензин», «Внуки».")
                 }
                 Section("Цвет") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 10)], spacing: 10) {
@@ -117,7 +122,7 @@ struct CategoryEditView: View {
                 }
             }
             .warmListBackground()
-            .navigationTitle(isNew ? "Новая категория" : "Категория")
+            .navigationTitle(isIncome ? (isNew ? "Новый источник" : "Источник дохода") : (isNew ? "Новая категория" : "Категория"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -126,7 +131,7 @@ struct CategoryEditView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Сохранить") {
                         category.name = trimmedName
-                        store.upsert(category)
+                        if isIncome { store.upsertIncomeSource(category) } else { store.upsert(category) }
                         onSave(category)
                         dismiss()
                     }

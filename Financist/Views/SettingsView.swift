@@ -45,6 +45,9 @@ struct SettingsView: View {
                     NavigationLink { CategoriesView() } label: {
                         SettingsLabel("Категории", symbol: "square.grid.2x2.fill", color: "orange")
                     }
+                    NavigationLink { IncomeSourcesView() } label: {
+                        SettingsLabel("Источники дохода", symbol: "arrow.down.circle.fill", color: "green")
+                    }
                     NavigationLink { RatesView() } label: {
                         SettingsLabel("Курсы валют", symbol: "arrow.left.arrow.right", color: "blue")
                     }

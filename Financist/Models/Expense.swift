@@ -202,8 +202,9 @@ struct RecurringPayment: Identifiable, Codable, Hashable {
 struct Vault: Codable {
     /// Версия формата, которую понимает эта сборка.
     /// 1 — первая; 2 — архив курсов по дням и отметка «курс примерный» у трат;
-    /// 3 — пробные подписки и особая категория «Подписка»; 4 — лимит на месяц и «картой / наличными» у трат.
-    static let currentSchema = 4
+    /// 3 — пробные подписки и особая категория «Подписка»; 4 — лимит на месяц и «картой / наличными» у трат;
+    /// 5 — доходы и их источники (и убранные из «Недавних», добавленные чуть раньше без повышения версии).
+    static let currentSchema = 5
 
     var schemaVersion = Vault.currentSchema
     var expenses: [Expense] = []
@@ -239,6 +240,12 @@ struct Vault: Codable {
     /// Убранные из «Недавних»: ключ места и категории → дата траты, которую убрали.
     /// Новая трата там же (позже этой даты) снова появится в «Недавних».
     var hiddenRecents: [String: Date] = [:]
+    /// Доходы — отдельно от трат.
+    var incomes: [Income] = []
+    /// Источники дохода — свои категории для доходов.
+    var incomeSources: [ExpenseCategory] = ExpenseCategory.incomeDefaults
+    /// Удалённые доходы: чтобы старый файл переноса не вернул их обратно.
+    var removedIncomeIDs: [UUID] = []
 
     init() {}
 
@@ -275,5 +282,10 @@ struct Vault: Codable {
             .flatMap { $0.amount > 0 ? $0 : nil }
         lastPayment = (try? c.decodeIfPresent(PaymentMethod.self, forKey: .lastPayment)).flatMap { $0 } ?? .card
         hiddenRecents = (try? c.decodeIfPresent([String: Date].self, forKey: .hiddenRecents)).flatMap { $0 } ?? [:]
+        // Доходы — как траты: читаем строго, лучше не открыть файл, чем молча потерять деньги.
+        incomes = try c.decodeIfPresent([Income].self, forKey: .incomes) ?? []
+        incomeSources = (try c.decodeIfPresent([ExpenseCategory].self, forKey: .incomeSources) ?? ExpenseCategory.incomeDefaults)
+            .map { $0.fixingRenamedSymbol() }
+        removedIncomeIDs = (try? c.decodeIfPresent([UUID].self, forKey: .removedIncomeIDs)).flatMap { $0 } ?? []
     }
 }
