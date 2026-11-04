@@ -1328,3 +1328,313 @@ private struct PageTear: ViewModifier, Animatable {
             .opacity(progress < 0.75 ? 1 : max(0, (1 - progress) / 0.25))
     }
 }
+
+// MARK: - Новый доход
+
+/// Новый доход на весь экран — как новая трата, из тех же деталей:
+/// 1. Сколько — крупная сумма с бегущими цифрами на своей клавиатуре, подсветка цветов валюты, отрывной
+///    календарь дня и недавние доходы: одно касание — сумма, валюта и источник уже на месте.
+/// 2. Откуда — плитки источников («Пенсия», «Аренда (Турция)», «Свой»…) и комментарий.
+struct AddIncomeView: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.palette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private enum Step: Int { case amount, source }
+
+    @State private var step: Step = .amount
+    @State private var input = AmountInput()
+    @State private var amountPrefilled = false
+    @State private var currency: Currency = .usd
+    @State private var date = Date.now
+    @State private var sourceID: UUID?
+    @State private var note = ""
+    @State private var pickingDay = false
+    @State private var newSource: ExpenseCategory?
+    @State private var isSetUp = false
+    @State private var saved = 0
+    @FocusState private var noteFocused: Bool
+    @ScaledMetric(relativeTo: .largeTitle) private var amountSize: CGFloat = 64
+
+    var body: some View {
+        GeometryReader { geo in
+            HStack(alignment: .top, spacing: 0) {
+                amountPage
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .accessibilityHidden(step != .amount)
+                    .allowsHitTesting(step == .amount)
+                sourcePage
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .accessibilityHidden(step != .source)
+                    .allowsHitTesting(step == .source)
+            }
+            .offset(x: -CGFloat(step.rawValue) * geo.size.width)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: step)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .background { CurrencyGlow(currency: currency) }
+        .onAppear(perform: setUp)
+        .onChange(of: step) { UIAccessibility.post(notification: .screenChanged, argument: nil) }
+        .sheet(isPresented: $pickingDay) {
+            DaySheet(day: date) { date = Self.keepingTime($0) }
+        }
+        .sheet(item: $newSource) { source in
+            CategoryEditView(category: source, income: true) { sourceID = $0.id }
+        }
+        .sensoryFeedback(.selection, trigger: sourceID)
+        .sensoryFeedback(.selection, trigger: currency)
+        .sensoryFeedback(.success, trigger: saved)
+    }
+
+    // MARK: 1. Сколько
+
+    private var amountPage: some View {
+        VStack(spacing: 0) {
+            HStack {
+                RoundButton(systemImage: "xmark", label: "Закрыть") { dismiss() }
+                Spacer(minLength: 8)
+                currencyMenu
+                Spacer(minLength: 8)
+                // Пустое место справа — чтобы валюта стояла ровно посередине, как на экране траты.
+                Color.clear.frame(width: 44, height: 44)
+            }
+            .padding(.horizontal)
+            .padding(.top, 8)
+
+            Spacer(minLength: 12)
+            amountDisplay
+            caption
+                .padding(.top, 4)
+            Spacer(minLength: 12)
+
+            VStack(spacing: 8) {
+                if !recent.isEmpty { recentStrip }
+                DaySwitch(date: date, onPick: { date = Self.keepingTime($0) }, onCalendar: { pickingDay = true })
+                    .padding(.horizontal)
+            }
+            .padding(.bottom, 12)
+            Keypad(commaEnabled: currency.fractionDigits > 0) { press($0) }
+                .padding(.horizontal)
+            mainButton("Далее", enabled: input.value != nil) { step = .source }
+                .padding(.top, 12)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .sensoryFeedback(.selection, trigger: input)
+    }
+
+    /// «25 000 ₺» — крупно, цифры перелистываются при наборе; знак валюты помельче.
+    private var amountDisplay: some View {
+        let size = min(amountSize, 68)
+        return (Text(input.isEmpty ? input.display : "+" + input.display)
+            .foregroundStyle(input.isEmpty ? Color.secondary : palette.accent)
+         + Text("\u{00A0}" + currency.symbol)
+            .font(.system(size: size * 0.5, weight: .semibold, design: .rounded))
+            .foregroundStyle(Color.secondary))
+            .font(.system(size: size, weight: .bold, design: .rounded))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.3)
+            .contentTransition(.numericText())
+            .animation(.snappy(duration: 0.2), value: input)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 2)
+            .background(amountPrefilled ? palette.accent.opacity(0.2) : Color.clear, in: .rect(cornerRadius: 16))
+            .padding(.horizontal)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Сумма дохода")
+            .accessibilityValue(input.value.map { currency.format($0) } ?? "не введена")
+    }
+
+    private var caption: some View {
+        let display = store.displayCurrency
+        return Group {
+            if let value = input.value, display != currency {
+                Text("≈ " + display.format(store.vault.rates.convert(value, from: currency, to: display).rounded(scale: 2)))
+                    .monospacedDigit()
+            } else if input.isEmpty {
+                Text("Сколько получили?")
+            } else {
+                Text(" ").accessibilityHidden(true)
+            }
+        }
+        .font(.title3)
+        .foregroundStyle(.secondary)
+    }
+
+    private var currencyMenu: some View {
+        Menu {
+            ForEach(Currency.allCases) { cur in
+                Button {
+                    currency = cur
+                    input.fit(fractionDigits: cur.fractionDigits)
+                } label: {
+                    if cur == currency {
+                        Label("\(cur.flag) \(cur.code) — \(cur.name)", systemImage: "checkmark")
+                    } else {
+                        Text("\(cur.flag) \(cur.code) — \(cur.name)")
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text("\(currency.flag) \(currency.code)")
+                    .fontWeight(.semibold)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .tint(Color.primary)
+        .accessibilityLabel("Валюта: \(currency.name)")
+    }
+
+    /// Недавние разные доходы (по источнику и валюте): пенсия, аренда — суммы обычно повторяются.
+    private var recent: [Income] {
+        var seen = Set<String>()
+        return store.vault.incomes.sorted { $0.date > $1.date }.filter { income in
+            seen.insert("\(income.sourceID)|\(income.currency.code)").inserted
+        }
+        .prefix(4)
+        .map { $0 }
+    }
+
+    private var recentStrip: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Недавние")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(recent) { income in
+                        let source = store.incomeSource(for: income.sourceID)
+                        Button { useRecent(income) } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: source.symbol)
+                                    .foregroundStyle(source.color)
+                                Text(source.name)
+                                Text(income.currency.format(income.amount))
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                            .font(.subheadline)
+                            .lineLimit(1)
+                            .padding(.vertical, 8)
+                            .padding(.horizontal, 12)
+                            .background(Color(.secondarySystemBackground), in: .capsule)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Заполнить, как в прошлый раз")
+                    }
+                }
+                .padding(.horizontal)
+            }
+        }
+    }
+
+    // MARK: 2. Откуда
+
+    private var sourcePage: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                RoundButton(systemImage: "chevron.backward", label: "Назад") { noteFocused = false; step = .amount }
+                Spacer(minLength: 4)
+                Button { noteFocused = false; step = .amount } label: {
+                    Text("+\(input.value.map { currency.format($0) } ?? "0") · \(RuDate.dayTitle(date))")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .foregroundStyle(palette.accent)
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 14)
+                        .background(Color(.secondarySystemBackground), in: .capsule)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Изменить сумму или день")
+                Spacer(minLength: 4)
+                RoundButton(systemImage: "xmark", label: "Закрыть") { dismiss() }
+            }
+            .padding(.horizontal)
+            .padding(.top, 8)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Откуда?")
+                        .font(.largeTitle.weight(.bold))
+                    CategoryGrid(categories: store.vault.incomeSources, selection: sourceID) { source in
+                        sourceID = source.id
+                    } onAdd: {
+                        newSource = ExpenseCategory(name: "", symbol: "house.fill", colorName: "teal")
+                    }
+                    TextField("Комментарий, например «за октябрь»", text: $note)
+                        .focused($noteFocused)
+                        .submitLabel(.done)
+                        .padding(14)
+                        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 16))
+                }
+                .padding()
+            }
+            .scrollDismissesKeyboard(.interactively)
+
+            mainButton(sourceID == nil ? "Выберите, откуда" : "Сохранить", enabled: sourceID != nil && input.value != nil, action: save)
+        }
+    }
+
+    private func mainButton(_ title: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .disabled(!enabled)
+        .padding(.horizontal)
+        .padding(.bottom, 8)
+    }
+
+    // MARK: Действия
+
+    private func setUp() {
+        guard !isSetUp else { return }
+        isSetUp = true
+        // Как в прошлый раз: доходы обычно приходят в одной валюте и из тех же мест.
+        let last = store.vault.incomes.max { $0.date < $1.date }
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { currency = last?.currency ?? store.displayCurrency }
+        sourceID = last?.sourceID
+    }
+
+    private func press(_ key: AmountInput.Key) {
+        if amountPrefilled {
+            amountPrefilled = false
+            if key != .delete { input = AmountInput() }
+        }
+        input.press(key, fractionDigits: currency.fractionDigits)
+    }
+
+    private func useRecent(_ income: Income) {
+        currency = income.currency
+        input = AmountInput(amount: income.amount, fractionDigits: income.currency.fractionDigits)
+        amountPrefilled = true
+        sourceID = income.sourceID
+        step = .source
+    }
+
+    private func save() {
+        guard let amount = input.value, let sourceID else { return }
+        store.addIncome(amount: amount, currency: currency, sourceID: sourceID, note: note, date: date)
+        saved += 1
+        dismiss()
+    }
+
+    private static func keepingTime(_ day: Date) -> Date {
+        let calendar = Calendar.current
+        let time = calendar.dateComponents([.hour, .minute], from: .now)
+        return calendar.date(bySettingHour: time.hour ?? 12, minute: time.minute ?? 0, second: 0, of: day) ?? day
+    }
+}

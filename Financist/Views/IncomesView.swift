@@ -15,7 +15,8 @@ struct IncomesView: View {
                 .navigationTitle("Доходы")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbar }
-                .sheet(isPresented: $adding) { IncomeFormView() }
+                // Новый доход — на весь экран, как новая трата; правка — обычной формой.
+                .fullScreenCover(isPresented: $adding) { AddIncomeView() }
                 .sheet(item: $editing) { IncomeFormView(income: $0) }
                 .confirmationDialog("Удалить этот доход?", isPresented: deleteAsked, titleVisibility: .visible,
                                     presenting: deleting) { income in
