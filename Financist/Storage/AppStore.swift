@@ -990,5 +990,5 @@ final class AppStore {
 }
 
 enum AppTab: Hashable {
-    case expenses, stats, settings
+    case expenses, incomes, stats, settings
 }

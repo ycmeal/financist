@@ -100,6 +100,9 @@ struct RootView: View {
             ExpensesView()
                 .tabItem { Label("Траты", systemImage: "list.bullet.rectangle.portrait") }
                 .tag(AppTab.expenses)
+            IncomesView()
+                .tabItem { Label("Доходы", systemImage: "arrow.down.circle.fill") }
+                .tag(AppTab.incomes)
             StatsView()
                 .tabItem { Label("Итоги", systemImage: "chart.pie.fill") }
                 .tag(AppTab.stats)

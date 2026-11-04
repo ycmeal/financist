@@ -10,24 +10,20 @@ struct ExpensesView: View {
     @State private var showingSubscriptions = false
     @State private var buildWarningHidden = false
     @State private var openedTrial: Trial?
-    @State private var editingIncome: Income?
     /// Ввод траты «вырастает» из кнопки, правка — из строки траты (iOS 18).
     @Namespace private var zoom
 
-    /// Дни с тратами и доходами: свежие сверху, внутри дня — по времени.
-    private func groupedDays(_ expenses: [Expense], _ incomes: [Income]) -> [(day: Date, items: [Expense], incomes: [Income])] {
-        let calendar = Calendar.current
-        let groups = Dictionary(grouping: expenses) { calendar.startOfDay(for: $0.date) }
-        let incomeGroups = Dictionary(grouping: incomes) { calendar.startOfDay(for: $0.date) }
-        return Set(groups.keys).union(incomeGroups.keys).sorted(by: >).map { day in
-            (day, (groups[day] ?? []).sorted { $0.date > $1.date }, (incomeGroups[day] ?? []).sorted { $0.date > $1.date })
+    private func groupedDays(_ expenses: [Expense]) -> [(day: Date, items: [Expense])] {
+        let groups = Dictionary(grouping: expenses) { Calendar.current.startOfDay(for: $0.date) }
+        return groups.keys.sorted(by: >).map { day in
+            (day, groups[day]!.sorted { $0.date > $1.date })
         }
     }
 
     var body: some View {
         @Bindable var store = store
         // Группировка считается один раз за отрисовку — список не подтормаживает.
-        let days = groupedDays(store.vault.expenses, store.vault.incomes)
+        let days = groupedDays(store.vault.expenses)
         let place = store.headerPlace
 
         NavigationStack {
@@ -85,7 +81,7 @@ struct ExpensesView: View {
                         Section { MonthClosedCard(month: closed) }
                     }
 
-                    if store.vault.expenses.isEmpty && store.vault.incomes.isEmpty {
+                    if store.vault.expenses.isEmpty {
                         ContentUnavailableView {
                             Label("Пока пусто", systemImage: "leaf")
                         } description: {
@@ -95,11 +91,6 @@ struct ExpensesView: View {
                     } else {
                         ForEach(days, id: \.day) { group in
                             Section {
-                                // Доходы дня — первыми: их мало, и они важные.
-                                ForEach(group.incomes) { income in
-                                    Button { editingIncome = income } label: { IncomeRow(income: income) }
-                                        .tint(Color.primary)
-                                }
                                 ForEach(group.items) { expenseButton($0) }
                                     .onDelete { offsets in
                                         store.deleteExpenses(ids: offsets.map { group.items[$0].id })
@@ -118,7 +109,6 @@ struct ExpensesView: View {
                 .warmListBackground()
             }
             .animation(.snappy, value: store.vault.expenses)
-            .animation(.snappy, value: store.vault.incomes)
             .navigationTitle("Траты")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -143,7 +133,6 @@ struct ExpensesView: View {
             .sheet(item: $viewing) { ExpenseDetailView(expense: $0).zoomDestination($0.id, in: zoom) }
             .sheet(item: $editing) { ExpenseFormView(expense: $0) }
             .sheet(item: $openedTrial) { TrialEditView(trial: $0) }
-            .sheet(item: $editingIncome) { IncomeFormView(income: $0) }
             // Нажали на напоминание о пробной подписке — сразу спрашиваем про неё.
             .onChange(of: store.trialToOpen, initial: true) {
                 guard let id = store.trialToOpen else { return }
@@ -224,9 +213,7 @@ private struct BuildExpiryNotice: View {
 /// Итоги дня и месяца и большая кнопка «Добавить трату».
 private struct SummaryHeader: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.palette) private var palette
     let zoom: Namespace.ID
-    @State private var addingIncome = false
 
     var body: some View {
         let currency = store.displayCurrency
@@ -246,42 +233,25 @@ private struct SummaryHeader: View {
                 LimitBar(progress: progress)
             }
 
-            // Трата — главная кнопка; доход бывает реже — кнопка рядом, поскромнее.
-            HStack(spacing: 10) {
-                Button { store.isAddingExpense = true } label: {
-                    // «+» — часть самой надписи, поэтому всегда того же цвета, что и текст (а не акцентного, как у Label).
-                    Text("\(Image(systemName: "plus")) Добавить трату")
-                        .font(.title3.weight(.semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .accessibilityLabel("Добавить трату")
-                .controlSize(.large)
-                .zoomSource("add", in: zoom)
-
-                Button { addingIncome = true } label: {
-                    Text("\(Image(systemName: "plus")) Доход")
-                        .font(.title3.weight(.semibold))
-                        .lineLimit(1)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.bordered)
-                .tint(palette.accent)
-                .controlSize(.large)
-                .accessibilityLabel("Добавить доход")
+            Button { store.isAddingExpense = true } label: {
+                // «+» — часть самой надписи, поэтому всегда того же цвета, что и текст (а не акцентного, как у Label).
+                Text("\(Image(systemName: "plus")) Добавить трату")
+                    .font(.title3.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
             }
+            .buttonStyle(.borderedProminent)
+            .accessibilityLabel("Добавить трату")
+            .controlSize(.large)
+            .zoomSource("add", in: zoom)
         }
-        .sheet(isPresented: $addingIncome) { IncomeFormView() }
         .padding(.horizontal, 4)
         // Шрифт растёт вместе с настройками iPhone, но умеренно: иначе плитки и кнопка разъезжаются.
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
-private struct TotalTile: View {
+struct TotalTile: View {
     let title: String
     let value: String
 

@@ -237,9 +237,9 @@ struct IncomeRow: View {
         .accessibilityLabel("Доход: \(source.name), \(income.currency.format(income.amount))")
     }
 
-    /// «Доход · за октябрь»; в списках с датами — ещё и день.
+    /// «за октябрь»; в списках с датами — ещё и день.
     private var subtitle: String {
-        var parts = ["Доход"]
+        var parts: [String] = []
         if showDate { parts.append(RuDate.dayTitle(income.date)) }
         if !income.note.isEmpty { parts.append(income.note) }
         return parts.joined(separator: " · ")
