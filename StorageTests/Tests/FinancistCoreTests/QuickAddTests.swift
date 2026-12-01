@@ -72,13 +72,32 @@ final class QuickAddTests: XCTestCase {
         let id = UUID().uuidString
         let bad = [
             "", "c", "c|", "c|not-a-uuid", "c|\(id)|extra", "x|\(id)", "p|\(id)", "p|\(id)|", "p|\(id)|   ",
-            "p|\(id)|Line\nbreak", "p|\(id)|Tab\there", "p|\(id)|\u{202E}reversed", "p|\(id)|\u{2028}sep",
+            "p|\(id)|Line\nbreak", "p|\(id)|Tab\there", "p|\(id)|\u{202E}reversed", "p|\(id)|se\u{2028}p",
+            "p|\(id)|Mig\u{2066}ros", "p|\(id)|Mig\u{0}ros",
             "p|\(id)|" + String(repeating: "a", count: QuickAdd.maxPlaceLength + 1),
         ]
         for text in bad {
             XCTAssertNil(QuickAdd.Choice(id: text), text.debugDescription)
         }
         XCTAssertEqual(QuickAdd.Choice(id: "p|\(id)|  Migros ")?.note, "Migros", "Trimmed")
+        XCTAssertEqual(QuickAdd.Choice(id: "p|\(id)|Дом 👨‍👩‍👧")?.note, "Дом 👨‍👩‍👧", "Emoji made of several parts are fine")
+    }
+
+    @MainActor
+    func testEveryOfferedChoiceCanBeChosen() throws {
+        let store = launch()
+        let food = try category("Продукты", in: store)
+        let long = String(repeating: "Очень длинное название ", count: 4)
+        store.addExpense(amount: 10, currency: .lira, categoryID: food.id, note: long, date: .now)
+        store.addExpense(amount: 10, currency: .lira, categoryID: food.id, note: "Дом 👨‍👩‍👧", date: .now)
+        for query in ["", "о", "дом", "очень", "прод", "миг"] {
+            for choice in store.quickChoices(matching: query) {
+                XCTAssertEqual(QuickAdd.Choice(id: choice.id), choice, "\(query): \(choice.note)")
+            }
+        }
+        XCTAssertTrue(store.quickChoices(matching: "дом").contains(QuickAdd.Choice(categoryID: food.id, note: "Дом 👨‍👩‍👧")))
+        XCTAssertFalse(store.quickChoices(matching: "прод").contains { $0.note == "Продукты" },
+                       "No «Продукты · Продукты» next to the category itself")
     }
 
     // MARK: The «На что?» list
@@ -124,8 +143,26 @@ final class QuickAddTests: XCTestCase {
         XCTAssertTrue(empty.allSatisfy(\.note.isEmpty), "No own places on top")
         XCTAssertEqual(empty.map(\.categoryID), store.vault.categories.map(\.id), "Own order, not by usage")
         XCTAssertTrue(store.quickChoices(matching: "qwertz").isEmpty, "Own places are not searchable")
-        XCTAssertTrue(store.quickChoices(matching: "миг").contains(QuickAdd.Choice(categoryID: food.id, note: "Migros")),
+        XCTAssertTrue(store.quickChoices(matching: "мигрос").contains(QuickAdd.Choice(categoryID: food.id, note: "Migros")),
                       "Well-known places are fine")
+
+        // Written as typed: the reply must not reveal how the place is spelled in the history.
+        let typed = try store.quickAdd(amount: 50, choiceID: "p|\(health.id.uuidString)|dr qwertz", currency: .lira)
+        XCTAssertEqual(typed.note, "dr qwertz")
+    }
+
+    @MainActor
+    func testNothingIsServedAfterThePhoneLocks() throws {
+        let store = launch()
+        let food = try category("Продукты", in: store)
+        store.addExpense(amount: 10, currency: .lira, categoryID: food.id, note: "Kasap Ali", date: .now)
+        UIApplication.shared.isProtectedDataAvailable = false
+        XCTAssertEqual(store.loadState, .ready, "Still open in memory")
+        XCTAssertTrue(store.quickChoices(matching: "").isEmpty)
+        XCTAssertThrowsError(try store.quickAdd(amount: 10, choiceID: QuickAdd.Choice(categoryID: food.id).id, currency: nil)) {
+            XCTAssertEqual($0 as? QuickAdd.Failure, .notReady)
+        }
+        XCTAssertEqual(store.vault.expenses.count, 1)
     }
 
     @MainActor
@@ -197,18 +234,25 @@ final class QuickAddTests: XCTestCase {
     }
 
     @MainActor
-    func testUnsavedQuickExpenseIsReported() throws {
+    func testFailedSaveRecordsNothing() throws {
         let store = launch()
         let food = try category("Продукты", in: store)
-        KeyStore.mode = .locked
-        UIApplication.shared.isProtectedDataAvailable = false
-        XCTAssertThrowsError(try store.quickAdd(amount: 10, choiceID: QuickAdd.Choice(categoryID: food.id).id, currency: nil)) {
+        store.addExpense(amount: 10, currency: .usd, categoryID: food.id, note: "", date: .now)
+        let before = snapshot()
+        let choice = QuickAdd.Choice(categoryID: food.id).id
+
+        KeyStore.mode = .failing(-25300)
+        XCTAssertThrowsError(try store.quickAdd(amount: 10, choiceID: choice, currency: .lira)) {
             XCTAssertEqual($0 as? QuickAdd.Failure, .notSaved, "Never «Записано» before it is on disk")
         }
+        XCTAssertEqual(store.vault.expenses.count, 1, "Not even in memory: a retry must not double it")
+        XCTAssertEqual(store.vault.inputCurrency, .usd)
+        XCTAssertFalse(store.hasUnsavedChanges)
+        XCTAssertEqual(snapshot(), before)
+
         KeyStore.mode = .normal
-        UIApplication.shared.isProtectedDataAvailable = true
-        store.appBecameActive()
-        XCTAssertEqual(launch().vault.expenses.count, 1, "Saved once Financist is opened")
+        try store.quickAdd(amount: 10, choiceID: choice, currency: .lira)
+        XCTAssertEqual(launch().vault.expenses.count, 2, "The retry is saved once")
     }
 
     // MARK: Face ID lock

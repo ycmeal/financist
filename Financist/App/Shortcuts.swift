@@ -28,10 +28,8 @@ struct FinancistShortcuts: AppShortcutsProvider {
         // Сумма и «на что» в окне сверху экрана, без открытия приложения. Siri спросит их голосом.
         AppShortcut(
             intent: QuickExpenseIntent(),
-            phrases: [
-                "Быстрая трата в \(.applicationName)",
-                "Быстро записать трату в \(.applicationName)",
-            ],
+            // Одна фраза: «Быстро записать трату…» Siri путала бы с «Записать трату…», которая открывает ввод.
+            phrases: ["Быстрая трата в \(.applicationName)"],
             shortTitle: "Быстрая трата",
             systemImageName: "bolt.circle.fill"
         )

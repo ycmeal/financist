@@ -43,8 +43,10 @@ struct QuickExpenseIntent: AppIntent {
         return .result(dialog: "Записано: \(expense.currency.format(expense.amount)) · \(what)")
     }
 
-    /// Стирает из подсказок Siri запомненные запуски быстрой траты (в них суммы и места).
-    /// Последний запуск iOS запоминает уже после ответа, его сотрёт следующий запуск или открытие Financist.
+    /// Просит iOS стереть из подсказок Siri запомненные запуски быстрой траты (в них суммы и места).
+    /// Последний запуск iOS запоминает уже после ответа — его сотрёт следующий запуск или открытие Financist.
+    /// Стирает ли iOS так и то, что запомнила сама, Apple не пишет: надёжно — выключить обучение Siri
+    /// на Financist в настройках iPhone.
     static func forgetDonations() async {
         _ = try? await IntentDonationManager.shared.deleteDonations(
             matching: .intentType(QuickExpenseIntent.self, entityIdentifier: nil))
@@ -54,10 +56,10 @@ struct QuickExpenseIntent: AppIntent {
 extension QuickAdd.Failure: CustomLocalizedStringResourceConvertible {
     var localizedStringResource: LocalizedStringResource {
         switch self {
-        case .notReady: "Траты сейчас не открыть. Откройте Financist."
+        case .notReady: "Траты сейчас не открыть. Разблокируйте iPhone или откройте Financist."
         case .badAmount: "Такую сумму не записать: нужна больше нуля и не больше 999 999 999."
         case .unknownChoice: "Такой категории уже нет. Выберите другую."
-        case .notSaved: "Трата пока не сохранилась. Откройте Financist — он досохранит её сам."
+        case .notSaved: "Трата не записалась: iPhone не дал сохранить файл. Попробуйте ещё раз или откройте Financist."
         }
     }
 }
@@ -104,8 +106,7 @@ struct QuickChoiceQuery: EntityStringQuery {
     @MainActor
     func entities(for identifiers: [String]) async throws -> [QuickChoiceEntity] {
         let store = AppStore.shared
-        store.loadIfNeeded()
-        guard store.loadState == .ready else { return [] }
+        guard store.readyForQuickAdd() else { return [] }
         return identifiers.compactMap { id in
             QuickAdd.Choice(id: id).flatMap { QuickChoiceEntity($0, store: store) }
         }

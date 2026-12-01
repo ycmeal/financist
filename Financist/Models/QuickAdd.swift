@@ -8,20 +8,21 @@ import Foundation
 /// - быстрая трата только записывает. В ответ — только то, что ввели (сумма и на что), без итогов,
 ///   лимита и баланса. Действий, которые читают траты, нет и не будет: их могла бы вызвать любая
 ///   установленная команда и отправить траты в интернет;
-/// - при включённом входе по Face ID список «На что?» не зависит от истории трат: категории в своём
-///   порядке и общеизвестные места, без своих мест и частоты. Face ID в системном окне не спросить;
+/// - при включённом входе по Face ID быстрая трата не смотрит в историю трат: в списке «На что?» категории
+///   в своём порядке и общеизвестные места (страна — по часовому поясу iPhone), без своих мест и частоты,
+///   и название записывается как набрано. Face ID в системном окне не спросить;
 /// - сумма и выбор могут прийти от любой команды, поэтому проверяются как чужие данные;
-/// - пока данные не открыты или не прочитались, ничего не пишется.
+/// - пока iPhone заблокирован или данные не прочитались, ничего не читается и не пишется.
 enum QuickAdd {
-    /// Почему не записали. В любом из этих случаев на диск ничего не попало, кроме `notSaved`.
+    /// Почему не записали. В любом из этих случаев ничего не записано — ни на диск, ни в память.
     enum Failure: Error, Equatable {
-        /// Данные ещё не открыты (iPhone заблокирован) или не прочитались — пусть откроют Financist.
+        /// iPhone заблокирован или данные не прочитались — пусть откроют Financist.
         case notReady
         /// Не сумма: ноль, минус, не число или больше 999 999 999.
         case badAmount
         /// Такой категории нет: удалили или выбор пришёл из чужой команды.
         case unknownChoice
-        /// Трата в памяти, но на диск пока не легла. Financist досохранит её, когда его откроют.
+        /// Файл не записался (например, кончилось место). Трата не записана — можно попробовать ещё раз.
         case notSaved
     }
 
@@ -76,13 +77,18 @@ enum QuickAdd {
     /// Самое длинное название места, которое примем из команды.
     static let maxPlaceLength = 60
 
-    /// Название места из чужих данных: без переводов строк и невидимых служебных символов
-    /// (в том числе тех, что переворачивают текст), не длиннее 60 букв.
+    /// Невидимые знаки, которые переворачивают текст (U+202E и родня): с ними название читалось бы задом наперёд.
+    private static let bidiControls = CharacterSet(charactersIn: "\u{200E}\u{200F}\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{2066}\u{2067}\u{2068}\u{2069}")
+
+    /// Название места из чужих данных: без переводов строк, управляющих символов и знаков, переворачивающих
+    /// текст, не длиннее 60 букв. Эмодзи из нескольких частей («👨‍👩‍👧») — можно.
     static func cleanPlace(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let forbidden = CharacterSet.controlCharacters.union(.newlines)
         guard !trimmed.isEmpty, trimmed.count <= maxPlaceLength,
-              !trimmed.unicodeScalars.contains(where: { forbidden.contains($0) })
+              !trimmed.unicodeScalars.contains(where: {
+                  $0.properties.generalCategory == .control || CharacterSet.newlines.contains($0)
+                      || bidiControls.contains($0)
+              })
         else { return nil }
         return trimmed
     }
@@ -101,10 +107,15 @@ enum QuickAdd {
     /// по Face ID в них нет своей истории (см. `AppStore.quickChoices`).
     static func choices(matching query: String, categories: [ExpenseCategory], places: [Suggestion],
                         near currency: Currency?) -> [Choice] {
-        let valid = Set(categories.map(\.id))
+        let names = Dictionary(categories.map { ($0.id, SuggestionEngine.key($0.name)) }) { first, _ in first }
+        // Только места, которые потом примет `Choice(id:)`, и не «Продукты · Продукты».
+        let places = places.filter { place in
+            guard let name = names[place.categoryID] else { return false }
+            return cleanPlace(place.note) == place.note && SuggestionEngine.key(place.note) != name
+        }
         let q = SuggestionEngine.key(query)
         guard !q.isEmpty else {
-            let own = places.filter { $0.count > 0 && valid.contains($0.categoryID) }.prefix(ownPlacesOnTop)
+            let own = places.filter { $0.count > 0 }.prefix(ownPlacesOnTop)
             return own.map { Choice(categoryID: $0.categoryID, note: $0.note) }
                 + categories.map { Choice(categoryID: $0.id) }
         }
@@ -123,7 +134,7 @@ enum QuickAdd {
         where !found.contains(place) {
             found.append(place)
         }
-        for place in found where valid.contains(place.categoryID) {
+        for place in found {
             let choice = Choice(categoryID: place.categoryID, note: place.note)
             if !result.contains(choice) { result.append(choice) }
         }

@@ -14,8 +14,12 @@ struct RootView: View {
         @Bindable var store = store
         Group {
             switch store.loadState {
-            case .ready:
+            case .ready where didStart:
                 tabs
+            case .ready:
+                // Данные открыты, а замок ещё не поставлен (открыла «Быстрая трата» в фоне) — ни кадра трат
+                // до `start()`: он поставит замок и тогда покажет вкладки.
+                store.palette.background.ignoresSafeArea()
             case .waiting:
                 // iPhone ещё заблокирован или данные открываются — показываем только фон.
                 ProgressView()
