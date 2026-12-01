@@ -60,6 +60,10 @@ final class AppStore {
     /// Сохраняем только после успешного открытия — иначе можно затереть настоящие данные пустыми.
     private var canSave = false
 
+    /// Одно хранилище на всё приложение: и экраны, и «Быстрая трата» из системного окна работают с ним.
+    /// Вторая копия данных в памяти при сохранении затёрла бы траты первой.
+    static let shared = AppStore()
+
     init() {}
 
     private static var buildTag: String {
@@ -185,6 +189,9 @@ final class AppStore {
     private func finishLoading() {
         loadState = .ready
         canSave = true
+        // Замок — сразу при открытии данных, а не когда появится экран. «Быстрая трата» открывает данные
+        // в фоне, без экрана; потом приложение должно открыться закрытым.
+        if vault.lockEnabled { isLocked = true }
         var changed = vault.purgeOldTrash()
         // Старым данным — категория «Подписка»; оставленным подпискам, у которых настал день, — трата.
         if vault.ensureSubscriptionCategory() { changed = true }
@@ -486,6 +493,41 @@ final class AppStore {
         vault.expenses
             .filter { Calendar.current.isDate($0.date, equalTo: now, toGranularity: .month) }
             .total(in: currency)
+    }
+
+    // MARK: Быстрая трата (системное окно iPhone)
+
+    /// Строки списка «На что?» для системного окна. Пока данные не открыты — пусто.
+    /// При включённом входе по Face ID — без своей истории: ни своих мест, ни порядка по частоте.
+    /// Face ID в системном окне не спросить, а список видит любой, у кого в руках разблокированный iPhone.
+    func quickChoices(matching query: String) -> [QuickAdd.Choice] {
+        loadIfNeeded()
+        guard loadState == .ready else { return [] }
+        let personal = !vault.lockEnabled
+        let places = SuggestionEngine.build(expenses: personal ? vault.expenses : [], categories: vault.categories)
+        return QuickAdd.choices(matching: query, categories: personal ? categoriesByUsage : vault.categories,
+                                places: places, near: vault.inputCurrency)
+    }
+
+    /// Записывает быструю трату: сегодня, сейчас, в выбранной валюте или в валюте прошлой траты.
+    /// Ничего не пишет, если данные не открыты, сумма или выбор не годятся.
+    /// Возвращает трату, только если она уже на диске.
+    @discardableResult
+    func quickAdd(amount value: Double, choiceID: String, currency: Currency?, now: Date = .now) throws -> Expense {
+        loadIfNeeded()
+        guard loadState == .ready else { throw QuickAdd.Failure.notReady }
+        guard let choice = QuickAdd.Choice(id: choiceID),
+              vault.categories.contains(where: { $0.id == choice.categoryID })
+        else { throw QuickAdd.Failure.unknownChoice }
+        let currency = currency ?? vault.inputCurrency
+        guard let amount = QuickAdd.amount(value, currency: currency) else { throw QuickAdd.Failure.badAmount }
+        // Знакомое место — привычным написанием и тем же способом оплаты, что в прошлый раз, как на экране ввода.
+        let known = choice.note.isEmpty ? nil : SuggestionEngine.exact(choice.note, in: suggestions)
+        let expense = addExpense(amount: amount, currency: currency, categoryID: choice.categoryID,
+                                 note: known?.note ?? choice.note, date: now,
+                                 payment: known?.payment ?? vault.lastPayment)
+        guard !hasUnsavedChanges else { throw QuickAdd.Failure.notSaved }
+        return expense
     }
 
     // MARK: Доходы
