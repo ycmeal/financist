@@ -121,7 +121,7 @@ struct RootView: View {
                 .tabItem { Label("Настройки", systemImage: "gearshape") }
                 .tag(AppTab.settings)
         }
-        .glassTabBar()
+        // Панель вкладок не сворачивается при прокрутке: всегда на месте, её не надо искать.
         // Очень крупный шрифт ломает раскладку; самый крупный обычный размер iPhone ещё держит её.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
