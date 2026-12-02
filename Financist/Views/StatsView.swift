@@ -190,7 +190,7 @@ struct StatsContent: View {
             MiniStat(value: report.currency.format(perDay), label: "в день"),
             MiniStat(value: Fmt.count(quiet, "день", "дня", "дней"), label: "без трат"),
         ]
-        if report.interval.contains(.now), period == .month, let limit = store.limitProgress() {
+        if report.interval.holds(.now), period == .month, let limit = store.limitProgress() {
             items.append(MiniStat(value: Fmt.percent(limit.share), label: "лимита",
                                   color: limit.isOver ? Color.spendInk : limit.isNear ? Color.orange : nil))
         } else {
@@ -345,7 +345,7 @@ struct StatsContent: View {
     @ViewBuilder
     private func compare(_ report: StatsReport, _ income: IncomeReport, _ previous: DateInterval?) -> some View {
         if let previous {
-            let before = store.vault.expenses.filter { previous.contains($0.date) }
+            let before = store.vault.expenses.filter { previous.holds($0.date) }
             let beforeTotal = before.total(in: report.currency)
             let changes = StatsDetails.categoryChanges(current: report.expenses, previous: before,
                                                        currency: report.currency)
@@ -375,10 +375,12 @@ struct StatsContent: View {
         }
 
         if period == .month {
-            let flows = StatsDetails.monthFlows(expenses: store.vault.expenses, incomes: store.vault.incomes,
-                                                endingAt: min(report.interval.end.addingTimeInterval(-1), .now),
-                                                count: 6, currency: report.currency)
-            if flows.contains(where: { $0.income > 0 }) {
+            // С первого месяца, где был доход: раньше доходов не записывали, и «остаток» там ничего не значит.
+            let flows = Array(StatsDetails.monthFlows(expenses: store.vault.expenses, incomes: store.vault.incomes,
+                                                      endingAt: min(report.interval.end.addingTimeInterval(-1), .now),
+                                                      count: 6, currency: report.currency)
+                .drop(while: { $0.income == 0 }))
+            if !flows.isEmpty {
                 Section {
                     LeftByMonthChart(flows: flows)
                 } header: {

@@ -253,17 +253,33 @@ final class AppStore {
     func consumeAddRequest() {
         guard AddRequest.pending else { return }
         AddRequest.pending = false
+        afterSettingsClose {
+            self.selectedTab = .expenses
+            self.isAddingExpense = true
+        }
+    }
+
+    /// Открыть что-то поверх вкладок (ввод траты, вопрос о подписке): если открыты настройки, сначала
+    /// закрываем их и ждём, пока шторка уедет, — две шторки сразу iOS не покажет.
+    private func afterSettingsClose(_ open: @escaping () -> Void) {
+        guard showingSettings else {
+            open()
+            return
+        }
         showingSettings = false
-        selectedTab = .expenses
-        isAddingExpense = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            open()
+        }
     }
 
     func consumeTrialRequest() {
         guard loadState == .ready, let id = TrialRequest.pending else { return }
         TrialRequest.pending = nil
-        showingSettings = false
-        selectedTab = .expenses
-        trialToOpen = id
+        afterSettingsClose {
+            self.selectedTab = .expenses
+            self.trialToOpen = id
+        }
     }
 
     func handle(url: URL) {
@@ -274,9 +290,10 @@ final class AppStore {
             // Копию из AirDrop (папка Inbox) больше не храним.
             if url.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: url) }
         } else if url.scheme == "financist" && url.host == "add" {
-            showingSettings = false
-            selectedTab = .expenses
-            isAddingExpense = true
+            afterSettingsClose {
+                self.selectedTab = .expenses
+                self.isAddingExpense = true
+            }
         }
     }
 

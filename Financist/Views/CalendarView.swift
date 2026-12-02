@@ -19,7 +19,7 @@ struct SpendingCalendar: View {
     var body: some View {
         let currency = store.displayCurrency
         let monthInterval = calendar.dateInterval(of: .month, for: month)!
-        let perDay = Dictionary(grouping: store.vault.expenses.filter { monthInterval.contains($0.date) }) {
+        let perDay = Dictionary(grouping: store.vault.expenses.filter { monthInterval.holds($0.date) }) {
             calendar.startOfDay(for: $0.date)
         }.mapValues { $0.total(in: currency).doubleValue }
         let maxDay = perDay.values.max() ?? 0

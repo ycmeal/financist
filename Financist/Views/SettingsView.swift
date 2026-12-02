@@ -36,7 +36,7 @@ struct SettingsView: View {
 
                 Section {
                     NavigationLink { ProtectionSettingsView() } label: {
-                        SettingsRow("Защита", subtitle: store.lockEnabled ? "Вход по \(DeviceAuth.biometryName) включён" : "Вход без \(DeviceAuth.biometryName)",
+                        SettingsRow("Защита", subtitle: store.lockEnabled ? "Вход по \(DeviceAuth.biometryName) включён" : "Без замка на входе",
                                     symbol: "faceid", color: "green")
                     }
                     NavigationLink { DataSettingsView() } label: {
@@ -62,7 +62,9 @@ struct SettingsView: View {
             }
             // Файл переноса, открытый отсюда (или пришедший по AirDrop, пока открыты настройки).
             .sheet(item: $store.pendingRestore) { RestoreView(data: $0.data) }
+            .saveProblemAlert(when: store.pendingRestore == nil)
         }
+        .appTextSize()
     }
 
     // MARK: Что сейчас стоит
@@ -296,7 +298,7 @@ struct ProtectionSettingsView: View {
                     SettingsLabel("Конфиденциальность", symbol: "hand.raised.fill", color: "blue")
                 }
             } footer: {
-                Text("Файл переноса, таблица для Excel и «Удалить все данные» всегда просят \(DeviceAuth.biometryName) или код-пароль.")
+                Text("Файл переноса, таблица для Excel и «Удалить все данные» всегда просят \(DeviceAuth.checkName), даже без замка на входе.")
             }
         }
         .warmListBackground()
@@ -310,7 +312,8 @@ struct ProtectionSettingsView: View {
             set: { enable in
                 Task { @MainActor in
                     // Подтверждаем личность и при включении, и при выключении.
-                    if await DeviceAuth.authenticate(reason: enable ? "Включить вход по Face ID" : "Выключить вход по Face ID") {
+                    let what = "вход по \(DeviceAuth.biometryName)"
+                    if await DeviceAuth.authenticate(reason: enable ? "Включить \(what)" : "Выключить \(what)") {
                         store.lockEnabled = enable
                     }
                 }
@@ -362,13 +365,13 @@ struct DataSettingsView: View {
                 }
                 .disabled(store.vault.expenses.isEmpty)
             } footer: {
-                Text("Таблица не зашифрована — делитесь ей осторожно. Перед сохранением спросит \(DeviceAuth.biometryName).")
+                Text("Таблица не зашифрована — делитесь ей осторожно. Перед сохранением спросит \(DeviceAuth.checkName).")
             }
 
             Section {
                 Button("Удалить все данные", role: .destructive) { confirmWipe = true }
             } footer: {
-                Text("Сотрёт траты, доходы, все копии на телефоне и ключ шифрования. Спросит дважды и попросит \(DeviceAuth.biometryName).")
+                Text("Сотрёт траты, доходы, все копии на телефоне и ключ шифрования. Спросит дважды и попросит \(DeviceAuth.checkName).")
             }
         }
         .warmListBackground()
@@ -378,7 +381,8 @@ struct DataSettingsView: View {
             ShareSheet(items: [file.url]) { _ in }
                 .presentationDetents([.medium, .large])
         }
-        .onAppear(perform: ShareFile.cleanUp)
+        // Временные файлы здесь при открытии не удаляем: с «Переноса» сюда возвращаются, пока файл переноса
+        // ещё уходит по AirDrop. Старую таблицу убирает следующая выгрузка (и запуск приложения).
         // Два шага и Face ID, чтобы не стереть всё случайным касанием или чужой рукой.
         .confirmationDialog("Удалить все траты и категории?", isPresented: $confirmWipe, titleVisibility: .visible) {
             Button("Удалить всё", role: .destructive) { confirmWipeAgain = true }

@@ -5,9 +5,6 @@ import UIKit
 struct RootView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
-    /// Шрифт, выбранный в iPhone: по нему «Как в iPhone» выбирает обычный или крупный размер.
-    @Environment(\.dynamicTypeSize) private var systemTypeSize
-    @AppStorage(TextSize.storageKey) private var textSize: TextSize = .auto
     @State private var didStart = false
     @State private var isAuthenticating = false
     @State private var offerLock = false
@@ -94,22 +91,9 @@ struct RootView: View {
         } message: {
             Text("Нашлись траты, которые раньше не читались: \(Fmt.count(store.recoveredExpenses ?? 0, "трата", "траты", "трат")). Они снова на месте.")
         }
-        .alert("Траты пока не сохранились", isPresented: Binding(get: { store.saveProblem != nil },
-                                                                 set: { if !$0 { store.saveProblem = nil } })) {
-            Button("Попробовать ещё раз") { store.retryUnsavedChanges() }
-            Button("Позже", role: .cancel) {}
-        } message: {
-            switch store.saveProblem {
-            case .outOfSpace:
-                Text("На iPhone закончилось место. Освободите немного места (например, удалите старые видео) — Financist сохранит всё сам. Не закрывайте приложение до этого.")
-            case .other(let detail):
-                Text("Не закрывайте приложение — Financist попробует ещё раз.\n\n\(detail)")
-            case nil:
-                Text("")
-            }
-        }
-        // Один из двух закреплённых размеров текста — снаружи всего, чтобы и шторки были того же размера.
-        .dynamicTypeSize(textSize.resolved(system: systemTypeSize))
+        // Пока открыты настройки, о несохранённом скажут они (`SettingsView`): поверх шторки отсюда не показать.
+        .saveProblemAlert(when: !store.showingSettings)
+        .appTextSize()
     }
 
     private var tabs: some View {
@@ -153,7 +137,7 @@ struct RootView: View {
             try? await Task.sleep(nanoseconds: 800_000_000)
             // Ссылка из виджета или файл переноса могут прийти чуть позже запуска. Если сейчас открыто
             // что-то другое, спросим при следующем запуске.
-            guard !store.lockEnabled, !store.isAddingExpense, store.pendingRestore == nil,
+            guard !store.lockEnabled, !store.isAddingExpense, !store.showingSettings, store.pendingRestore == nil,
                   !store.recoveredFromBackup, store.recoveredExpenses == nil, store.saveProblem == nil
             else { return }
             UserDefaults.standard.set(true, forKey: key)
@@ -324,6 +308,18 @@ enum DeviceAuth {
     /// Face ID / Touch ID с запасным вариантом — код-пароль iPhone.
     static var isAvailable: Bool {
         LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+    }
+
+    /// Чем iPhone подтвердит, что это вы: «Face ID», «Touch ID» или «код-пароль» (именительный падеж).
+    static var checkName: String {
+        let context = LAContext()
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        switch context.biometryType {
+        case .faceID: return "Face ID"
+        case .touchID: return "Touch ID"
+        case .opticID: return "Optic ID"
+        default: return "код-пароль"
+        }
     }
 
     static var biometryName: String {

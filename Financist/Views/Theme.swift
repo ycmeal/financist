@@ -96,6 +96,52 @@ enum TextSize: String, CaseIterable, Identifiable {
     }
 }
 
+extension View {
+    /// Закреплённый размер текста (см. `TextSize`). Стоит на корне приложения и ещё раз на больших шторках:
+    /// если шторка не унаследует размер, всё равно будет тот же. Повторное применение ничего не меняет.
+    func appTextSize() -> some View {
+        modifier(AppTextSize())
+    }
+
+    /// «Траты пока не сохранились» — показывается там, где сейчас верхний экран (`when`).
+    func saveProblemAlert(when visible: Bool) -> some View {
+        modifier(SaveProblemAlert(visible: visible))
+    }
+}
+
+private struct AppTextSize: ViewModifier {
+    /// Шрифт, выбранный в iPhone (или уже закреплённый выше).
+    @Environment(\.dynamicTypeSize) private var current
+    @AppStorage(TextSize.storageKey) private var textSize: TextSize = .auto
+
+    func body(content: Content) -> some View {
+        content.dynamicTypeSize(textSize.resolved(system: current))
+    }
+}
+
+private struct SaveProblemAlert: ViewModifier {
+    @Environment(AppStore.self) private var store
+    let visible: Bool
+
+    func body(content: Content) -> some View {
+        content.alert("Траты пока не сохранились",
+                      isPresented: Binding(get: { visible && store.saveProblem != nil },
+                                           set: { if !$0 { store.saveProblem = nil } })) {
+            Button("Попробовать ещё раз") { store.retryUnsavedChanges() }
+            Button("Позже", role: .cancel) {}
+        } message: {
+            switch store.saveProblem {
+            case .outOfSpace:
+                Text("На iPhone закончилось место. Освободите немного места (например, удалите старые видео) — Financist сохранит всё сам. Не закрывайте приложение до этого.")
+            case .other(let detail):
+                Text("Не закрывайте приложение — Financist попробует ещё раз.\n\n\(detail)")
+            case nil:
+                Text("")
+            }
+        }
+    }
+}
+
 struct DisplayCurrencyMenu: View {
     @Environment(AppStore.self) private var store
 

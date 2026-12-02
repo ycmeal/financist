@@ -90,8 +90,8 @@ struct AddExpenseView: View {
             .offset(x: -CGFloat(step.rawValue) * geo.size.width)
             .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: step)
         }
-        // Шрифт растёт вместе с настройками iPhone, но до разумного предела: кнопки и плитки должны помещаться.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        // Тот же закреплённый размер текста, что во всём приложении, — и на весь экран ввода.
+        .appTextSize()
         .background { CurrencyGlow(currency: currency) }
         .onAppear(perform: setUp)
         .onChange(of: step) { _, now in
@@ -1372,7 +1372,8 @@ struct AddIncomeView: View {
             .offset(x: -CGFloat(step.rawValue) * geo.size.width)
             .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: step)
         }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        // Тот же закреплённый размер текста, что во всём приложении, — и на весь экран ввода.
+        .appTextSize()
         .background { CurrencyGlow(currency: currency) }
         .onAppear(perform: setUp)
         .onChange(of: step) { UIAccessibility.post(notification: .screenChanged, argument: nil) }

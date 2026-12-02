@@ -40,9 +40,21 @@ final class StatsDetailsTests: XCTestCase {
                                                             calendar: calendar))
         XCTAssertEqual(span.start, date(10, 1, 0))
         XCTAssertEqual(span.end, date(10, 26, 12), "1–26 October for 1–26 November")
-        let whole = try XCTUnwrap(StatsDetails.previousSpan(of: month(10), component: .month, now: date(11, 26),
+        let whole = try XCTUnwrap(StatsDetails.previousSpan(of: month(11), component: .month, now: date(12, 2),
                                                              calendar: calendar))
-        XCTAssertEqual(whole.end, date(10, 1, 0), "A finished month compares with the whole previous one")
+        XCTAssertEqual(whole.start, date(10, 1, 0))
+        XCTAssertEqual(whole.end, date(11, 1, 0), "A finished November compares with all of October, the 31st too")
+        let march = try XCTUnwrap(StatsDetails.previousSpan(of: month(3), component: .month, now: date(3, 31, 12),
+                                                             calendar: calendar))
+        XCTAssertEqual(march.end, date(3, 1, 0), "1–31 March against February: never reaches into March")
+    }
+
+    func testMidnightBelongsToTheNewMonth() {
+        let firstOfDecember = date(12, 1, 0)
+        XCTAssertFalse(month(11).holds(firstOfDecember))
+        XCTAssertTrue(month(12).holds(firstOfDecember))
+        XCTAssertEqual(StatsDetails.quietDays([spend(10, firstOfDecember)], in: month(11), now: date(12, 2),
+                                              calendar: calendar), 30)
     }
 
     func testCumulativeAndForecast() throws {
@@ -64,15 +76,17 @@ final class StatsDetailsTests: XCTestCase {
         let items = [spend(10, date(11, 1, 7)), spend(30, date(11, 1, 13)), spend(60, date(11, 1, 19)), spend(0, date(11, 1, 2))]
         let shares = StatsDetails.byDayTime(items, currency: .usd, calendar: calendar)
         XCTAssertEqual(shares.map(\.time), [.morning, .day, .evening, .night])
-        XCTAssertEqual(shares.map(\.share), [0.1, 0.3, 0.6, 0])
+        for (share, expected) in zip(shares.map(\.share), [0.1, 0.3, 0.6, 0]) {
+            XCTAssertEqual(share, expected, accuracy: 1e-9)
+        }
     }
 
-    func testCategoryChangesBiggestFirst() {
+    func testCategoryChangesBiggestFirst() throws {
         let now = [spend(140, date(11, 2), food), spend(10, date(11, 2), cafe)]
         let before = [spend(100, date(10, 2), food), spend(60, date(10, 2), cafe)]
         let changes = StatsDetails.categoryChanges(current: now, previous: before, currency: .usd)
         XCTAssertEqual(changes.map(\.categoryID), [cafe, food], "−50 before +40")
-        XCTAssertEqual(changes[1].change, 0.4)
+        XCTAssertEqual(try XCTUnwrap(changes[1].change), 0.4, accuracy: 1e-9)
         XCTAssertEqual(changes[0].delta, -50)
     }
 
@@ -84,7 +98,7 @@ final class StatsDetailsTests: XCTestCase {
         XCTAssertEqual(flows.map(\.left), [0, -200, 700])
     }
 
-    func testCategoryDetail() {
+    func testCategoryDetail() throws {
         let all = [
             spend(300, date(11, 21), cafe, "Nar Cafe"), spend(200, date(11, 7), cafe, "nar cafe"),
             spend(100, date(11, 9), cafe, "Starbucks"), spend(400, date(10, 5), cafe), spend(999, date(11, 9), food),
@@ -95,7 +109,7 @@ final class StatsDetailsTests: XCTestCase {
         XCTAssertEqual(detail.total, 600)
         XCTAssertEqual(detail.count, 3)
         XCTAssertEqual(detail.averageCheck, 200)
-        XCTAssertEqual(detail.change, 0.5)
+        XCTAssertEqual(try XCTUnwrap(detail.change), 0.5, accuracy: 1e-9)
         XCTAssertEqual(detail.places.map(\.note), ["Nar Cafe", "Starbucks"], "«nar cafe» is the same place")
         XCTAssertEqual(detail.places.first?.count, 2)
         XCTAssertEqual(detail.months.map(\.total), [0, 0, 0, 0, 400, 600])
@@ -109,5 +123,9 @@ final class StatsDetailsTests: XCTestCase {
         XCTAssertEqual(StatsDetails.compact(3000), "3к")
         XCTAssertEqual(StatsDetails.compact(9500), "9,5к")
         XCTAssertEqual(StatsDetails.compact(12_400), "12к")
+        XCTAssertEqual(StatsDetails.compact(Decimal(string: "999.6")!), "1к", "Not «1 000»")
+        XCTAssertEqual(StatsDetails.compact(999_960), "1м", "Not «1000к»")
+        XCTAssertEqual(StatsDetails.compact(1_250_000), "1,3м", "Sums of sum")
+        XCTAssertEqual(StatsDetails.compact(48_000_000), "48м")
     }
 }

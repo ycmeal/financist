@@ -1,5 +1,13 @@
 import Foundation
 
+extension DateInterval {
+    /// Попадает ли дата в период: начало входит, конец — уже нет. Трата ровно в 00:00 1-го числа —
+    /// в новом месяце, а не в обоих сразу (`contains` считает и конец).
+    func holds(_ date: Date) -> Bool {
+        date >= start && date < end
+    }
+}
+
 /// Расчёты для разделов «Итогов»: динамика, прогноз, время суток, сравнение, подробно о категории.
 /// Всё считается на iPhone, ничего никуда не отправляется. Без SwiftUI — чтобы проверялось тестами.
 enum StatsDetails {
@@ -18,19 +26,24 @@ enum StatsDetails {
     /// Дни без трат среди уже прошедших.
     static func quietDays(_ expenses: [Expense], in interval: DateInterval, now: Date = .now,
                           calendar: Calendar = .current) -> Int {
-        let spentDays = Set(expenses.filter { interval.contains($0.date) }.map { calendar.startOfDay(for: $0.date) })
+        let spentDays = Set(expenses.filter { interval.holds($0.date) }.map { calendar.startOfDay(for: $0.date) })
         return max(0, elapsedDays(interval, now: now, calendar: calendar) - spentDays.count)
     }
 
-    /// Тот же отрезок прошлого периода: у незаконченного месяца — те же числа прошлого («1–26 октября»).
+    /// С чем сравнивать. Закончившийся период — со всем прошлым целиком (ноябрь — со всем октябрём,
+    /// с 31-м числом). Идущий — с теми же днями прошлого: 1–26 ноября против 1–26 октября.
+    /// Дни отсчитываются календарём, а не секундами: длина месяцев и переход на летнее время не сбивают.
     static func previousSpan(of interval: DateInterval, component: Calendar.Component, now: Date = .now,
                              calendar: Calendar = .current) -> DateInterval? {
-        guard let start = calendar.date(byAdding: component, value: -1, to: interval.start) else { return nil }
-        let elapsed = min(interval.end, now).timeIntervalSince(interval.start)
-        guard elapsed > 0 else { return nil }
-        let fullEnd = interval.start
-        let end = min(start.addingTimeInterval(elapsed), fullEnd)
-        return end > start ? DateInterval(start: start, end: end) : nil
+        guard now > interval.start,
+              let previousStart = calendar.date(byAdding: component, value: -1, to: interval.start),
+              let whole = calendar.dateInterval(of: component, for: previousStart)
+        else { return nil }
+        guard now < interval.end else { return whole }
+        let elapsed = calendar.dateComponents([.month, .day, .hour, .minute, .second], from: interval.start, to: now)
+        guard let end = calendar.date(byAdding: elapsed, to: whole.start) else { return nil }
+        let capped = min(end, whole.end)
+        return capped > whole.start ? DateInterval(start: whole.start, end: capped) : nil
     }
 
     // MARK: Прогноз к концу месяца
@@ -44,7 +57,7 @@ enum StatsDetails {
     /// Накопленные траты по дням: сколько всего потрачено к концу каждого прошедшего дня.
     static func cumulative(_ expenses: [Expense], in interval: DateInterval, currency: Currency, now: Date = .now,
                            calendar: Calendar = .current) -> [DayTotal] {
-        let perDay = Dictionary(grouping: expenses.filter { interval.contains($0.date) }) { calendar.startOfDay(for: $0.date) }
+        let perDay = Dictionary(grouping: expenses.filter { interval.holds($0.date) }) { calendar.startOfDay(for: $0.date) }
         var result: [DayTotal] = []
         var running: Decimal = 0
         var day = calendar.startOfDay(for: interval.start)
@@ -61,7 +74,7 @@ enum StatsDetails {
     /// Сколько выйдет к концу месяца, если тратить как сейчас. Только для идущего месяца и не в первые два дня:
     /// по одному дню прогноз ничего не значит.
     static func forecast(total: Decimal, interval: DateInterval, now: Date = .now, calendar: Calendar = .current) -> Decimal? {
-        guard interval.contains(now) else { return nil }
+        guard interval.holds(now) else { return nil }
         let elapsed = elapsedDays(interval, now: now, calendar: calendar)
         let all = calendar.dateComponents([.day], from: interval.start, to: interval.end).day ?? 30
         guard elapsed >= 3, all > elapsed else { return nil }
@@ -150,8 +163,8 @@ enum StatsDetails {
                   let month = calendar.dateInterval(of: .month, for: start)
             else { return nil }
             return MonthFlow(month: month.start,
-                             spent: expenses.filter { month.contains($0.date) }.total(in: currency),
-                             income: incomes.filter { month.contains($0.date) }.total(in: currency))
+                             spent: expenses.filter { month.holds($0.date) }.total(in: currency),
+                             income: incomes.filter { month.holds($0.date) }.total(in: currency))
         }
     }
 
@@ -195,9 +208,9 @@ enum StatsDetails {
                                currency: Currency, months monthCount: Int = 6, now: Date = .now,
                                calendar: Calendar = .current) -> CategoryDetail {
         let mine = all.filter { $0.categoryID == categoryID }
-        let items = mine.filter { interval.contains($0.date) }.sorted { $0.date > $1.date }
+        let items = mine.filter { interval.holds($0.date) }.sorted { $0.date > $1.date }
         let total = items.total(in: currency)
-        let before = previous.map { span in mine.filter { span.contains($0.date) }.total(in: currency) } ?? 0
+        let before = previous.map { span in mine.filter { span.holds($0.date) }.total(in: currency) } ?? 0
 
         let places = Dictionary(grouping: items.filter { !SuggestionEngine.key($0.note).isEmpty }) {
             SuggestionEngine.key($0.note)
@@ -218,13 +231,18 @@ enum StatsDetails {
 
     // MARK: Числа покороче
 
-    /// Для клеток календаря: «980», «1,4к», «9,5к», «12к».
+    /// Для клеток календаря: «980», «1,4к», «9,5к», «12к», а для сумов — «1,3м», «13м».
     static func compact(_ value: Decimal) -> String {
-        let number = value.doubleValue
-        guard number >= 1000 else { return Fmt.number(value.rounded(scale: 0), minFraction: 0, maxFraction: 0) }
-        let thousands = number / 1000
-        let digits = thousands >= 10 ? 0 : 1
-        let text = Fmt.number(Decimal(thousands).rounded(scale: digits), minFraction: 0, maxFraction: digits, grouping: false)
-        return text + "к"
+        let whole = value.rounded(scale: 0)
+        guard whole >= 1000 else { return Fmt.number(whole, minFraction: 0, maxFraction: 0) }
+        /// Одна цифра после запятой, пока число меньше 10; nil — если после округления вышла тысяча.
+        func short(_ amount: Decimal, _ suffix: String) -> String? {
+            let digits = amount >= 10 ? 0 : 1
+            let rounded = amount.rounded(scale: digits)
+            guard rounded < 1000 else { return nil }
+            return Fmt.number(rounded, minFraction: 0, maxFraction: digits, grouping: false) + suffix
+        }
+        return short(whole / 1000, "к") ?? short(whole / 1_000_000, "м")
+            ?? Fmt.number((whole / 1_000_000).rounded(scale: 0), minFraction: 0, maxFraction: 0) + "м"
     }
 }

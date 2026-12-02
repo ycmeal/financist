@@ -416,10 +416,12 @@ final class TrialsTests: XCTestCase {
 
         UIApplication.shared.isProtectedDataAvailable = true
         store.consumeTrialRequest()
+        XCTAssertFalse(store.showingSettings, "Settings close first")
+        XCTAssertNil(TrialRequest.pending)
+        XCTAssertNil(store.trialToOpen, "…and the question waits until they are gone")
+        try await Task.sleep(nanoseconds: 800_000_000)
         XCTAssertEqual(store.trialToOpen, trial.id)
         XCTAssertEqual(store.selectedTab, .expenses)
-        XCTAssertFalse(store.showingSettings, "Settings close, the question shows on «Траты»")
-        XCTAssertNil(TrialRequest.pending)
     }
 
     // MARK: Decoding and texts

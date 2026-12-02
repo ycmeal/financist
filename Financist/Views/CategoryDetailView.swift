@@ -17,7 +17,7 @@ struct CategoryDetailView: View {
         let previous = StatsDetails.previousSpan(of: interval, component: period.component)
         let detail = StatsDetails.categoryDetail(categoryID, all: store.vault.expenses, interval: interval,
                                                  previous: previous, currency: currency)
-        let periodTotal = store.vault.expenses.filter { interval.contains($0.date) }.total(in: currency)
+        let periodTotal = store.vault.expenses.filter { interval.holds($0.date) }.total(in: currency)
         List {
             Section {
                 VStack(alignment: .leading, spacing: 14) {
