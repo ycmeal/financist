@@ -1,7 +1,8 @@
 import AppIntents
 import Foundation
 
-/// «Быстрая трата»: сумма и «на что» — в системном окне сверху экрана, Financist не открывается.
+/// «Быстрая трата»: сумма, «на что» и «картой или наличными» — в системном окне сверху экрана,
+/// Financist не открывается.
 /// Запускается двойным касанием по задней панели (через команду), кнопкой действия или Siri.
 ///
 /// Живёт только в приложении, не в виджете: трата пишется через тот же `AppStore.shared`, что и экраны.
@@ -9,7 +10,7 @@ import Foundation
 /// Правила безопасности — в `Models/QuickAdd.swift`.
 struct QuickExpenseIntent: AppIntent {
     static var title: LocalizedStringResource = "Быстрая трата"
-    static var description = IntentDescription("Сумма и на что — в окне сверху экрана. Financist не открывается.")
+    static var description = IntentDescription("Сумма, на что и чем платили — в окне сверху экрана. Financist не открывается.")
     static var openAppWhenRun = false
     /// На заблокированном iPhone сначала Face ID или код-пароль именно этого iPhone — даже если просят
     /// с часов или HomePod. Да и данные, пока iPhone заблокирован, не прочитать.
@@ -21,12 +22,15 @@ struct QuickExpenseIntent: AppIntent {
     @Parameter(title: "На что", requestValueDialog: "На что?")
     var choice: QuickChoiceEntity
 
+    @Parameter(title: "Чем платили", requestValueDialog: "Картой или наличными?")
+    var payment: QuickPayment
+
     /// Пусто — валюта прошлой траты, как на экране ввода.
     @Parameter(title: "Валюта")
     var currency: QuickCurrency?
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Записать \(\.$amount) на \(\.$choice)") {
+        Summary("Записать \(\.$amount) на \(\.$choice), \(\.$payment)") {
             \.$currency
         }
     }
@@ -36,11 +40,12 @@ struct QuickExpenseIntent: AppIntent {
         // iOS запоминает каждый запуск вместе с суммой для подсказок Siri — стираем прошлые.
         await Self.forgetDonations()
         let store = AppStore.shared
-        let expense = try store.quickAdd(amount: amount, choiceID: choice.id, currency: currency?.currency)
+        let expense = try store.quickAdd(amount: amount, choiceID: choice.id, currency: currency?.currency,
+                                         payment: payment.method)
         let category = store.category(for: expense.categoryID).name
         let what = expense.note.isEmpty ? category : "\(expense.note) · \(category)"
         // В ответе только то, что ввели: никаких итогов, лимита и баланса.
-        return .result(dialog: "Записано: \(expense.currency.format(expense.amount)) · \(what)")
+        return .result(dialog: "Записано: \(expense.currency.format(expense.amount)) · \(what) · \(payment.method.phrase)")
     }
 
     /// Просит iOS стереть из подсказок Siri запомненные запуски быстрой траты (в них суммы и места).
@@ -122,6 +127,27 @@ struct QuickChoiceQuery: EntityStringQuery {
     func suggestedEntities() async throws -> [QuickChoiceEntity] {
         let store = AppStore.shared
         return store.quickChoices(matching: "").compactMap { QuickChoiceEntity($0, store: store) }
+    }
+}
+
+// MARK: - Чем платили
+
+/// «Картой или наличными?» — третий вопрос после «На что?». В настройках команды можно закрепить ответ.
+enum QuickPayment: String, AppEnum {
+    case card
+    case cash
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Чем платили"
+    static var caseDisplayRepresentations: [QuickPayment: DisplayRepresentation] = [
+        .card: DisplayRepresentation(title: "Картой", image: DisplayRepresentation.Image(systemName: "creditcard")),
+        .cash: DisplayRepresentation(title: "Наличными", image: DisplayRepresentation.Image(systemName: "banknote")),
+    ]
+
+    var method: PaymentMethod {
+        switch self {
+        case .card: .card
+        case .cash: .cash
+        }
     }
 }
 

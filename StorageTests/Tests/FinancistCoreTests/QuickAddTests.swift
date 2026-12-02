@@ -132,23 +132,32 @@ final class QuickAddTests: XCTestCase {
     }
 
     @MainActor
-    func testWithFaceIDLockTheListShowsNothingFromTheHistory() throws {
+    func testFaceIDLockDoesNotHideOwnPlaces() throws {
         let store = launch()
-        let food = try category("Продукты", in: store)
         let health = try category("Здоровье", in: store)
         store.addExpense(amount: 100, currency: .lira, categoryID: health.id, note: "Dr. Qwertz", date: .now)
+        let open = store.quickChoices(matching: "")
         store.lockEnabled = true
 
-        let empty = store.quickChoices(matching: "")
-        XCTAssertTrue(empty.allSatisfy(\.note.isEmpty), "No own places on top")
-        XCTAssertEqual(empty.map(\.categoryID), store.vault.categories.map(\.id), "Own order, not by usage")
-        XCTAssertTrue(store.quickChoices(matching: "qwertz").isEmpty, "Own places are not searchable")
-        XCTAssertTrue(store.quickChoices(matching: "мигрос").contains(QuickAdd.Choice(categoryID: food.id, note: "Migros")),
-                      "Well-known places are fine")
-
-        // Written as typed: the reply must not reveal how the place is spelled in the history.
+        XCTAssertEqual(store.quickChoices(matching: ""), open, "The same list with the lock on")
+        XCTAssertEqual(open.first, QuickAdd.Choice(categoryID: health.id, note: "Dr. Qwertz"), "Own places on top")
+        XCTAssertTrue(store.quickChoices(matching: "qwertz").contains(QuickAdd.Choice(categoryID: health.id, note: "Dr. Qwertz")))
         let typed = try store.quickAdd(amount: 50, choiceID: "p|\(health.id.uuidString)|dr qwertz", currency: .lira)
-        XCTAssertEqual(typed.note, "dr qwertz")
+        XCTAssertEqual(typed.note, "Dr. Qwertz", "Written the usual way")
+    }
+
+    @MainActor
+    func testCardOrCashAsAnswered() throws {
+        let store = launch()
+        let food = try category("Продукты", in: store)
+        store.addExpense(amount: 10, currency: .lira, categoryID: food.id, note: "Pazar", date: .now, payment: .cash)
+        let pazar = QuickAdd.Choice(categoryID: food.id, note: "Pazar").id
+
+        XCTAssertEqual(try store.quickAdd(amount: 20, choiceID: pazar, currency: nil, payment: .card).payment, .card,
+                       "The answer wins over the last time there")
+        XCTAssertEqual(store.vault.lastPayment, .card, "And becomes the default for the input screen")
+        XCTAssertEqual(try store.quickAdd(amount: 20, choiceID: pazar, currency: nil).payment, .card,
+                       "A shortcut without the question: as paid there last time")
     }
 
     @MainActor

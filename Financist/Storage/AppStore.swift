@@ -517,41 +517,33 @@ final class AppStore {
         return loadState == .ready && UIApplication.shared.isProtectedDataAvailable
     }
 
-    /// Места для быстрой траты. При включённом входе по Face ID — только общеизвестные, без своей истории:
-    /// Face ID в системном окне не спросить, а его видит любой, у кого в руках разблокированный iPhone.
-    private func quickPlaces(personal: Bool) -> [Suggestion] {
-        personal ? suggestions : SuggestionEngine.build(expenses: [], categories: vault.categories)
-    }
-
-    /// Строки списка «На что?» для системного окна. Пока данные не открыты — пусто.
-    /// При включённом входе по Face ID — без своей истории: ни своих мест, ни порядка по частоте,
-    /// а страна для порядка мест — по часовому поясу iPhone, а не по последней трате.
+    /// Строки списка «На что?» для системного окна: свои частые места, категории по частоте, поиск — как
+    /// на экране ввода. И при включённом входе по Face ID тоже: это названия без сумм, а iPhone перед этим
+    /// разблокируют. Пока iPhone заблокирован или данные не открыты — пусто.
     func quickChoices(matching query: String) -> [QuickAdd.Choice] {
         guard readyForQuickAdd() else { return [] }
-        let personal = !vault.lockEnabled
-        return QuickAdd.choices(matching: query, categories: personal ? categoriesByUsage : vault.categories,
-                                places: quickPlaces(personal: personal),
-                                near: personal ? vault.inputCurrency : Place.from(timeZone: .autoupdatingCurrent)?.currency)
+        return QuickAdd.choices(matching: query, categories: categoriesByUsage, places: suggestions,
+                                near: vault.inputCurrency)
     }
 
     /// Записывает быструю трату: сегодня, сейчас, в выбранной валюте или в валюте прошлой траты.
+    /// Способ оплаты — выбранный; если его нет (команда без вопроса), как в прошлый раз в этом месте или вообще.
     /// Сначала на диск, потом в память: не записалось — не записано нигде, и повтор не задвоит трату.
     /// Ничего не пишет, если iPhone заблокирован, данные не прочитались, сумма или выбор не годятся.
     @discardableResult
-    func quickAdd(amount value: Double, choiceID: String, currency: Currency?, now: Date = .now) throws -> Expense {
+    func quickAdd(amount value: Double, choiceID: String, currency: Currency?, payment: PaymentMethod? = nil,
+                  now: Date = .now) throws -> Expense {
         guard readyForQuickAdd() else { throw QuickAdd.Failure.notReady }
         guard let choice = QuickAdd.Choice(id: choiceID),
               vault.categories.contains(where: { $0.id == choice.categoryID })
         else { throw QuickAdd.Failure.unknownChoice }
         let currency = currency ?? vault.inputCurrency
         guard let amount = QuickAdd.amount(value, currency: currency) else { throw QuickAdd.Failure.badAmount }
-        // Знакомое место — привычным написанием и тем же способом оплаты, что в прошлый раз, как на экране ввода.
-        // При включённом замке — только общеизвестные написания: ответ не должен выдавать историю.
-        let places = quickPlaces(personal: !vault.lockEnabled)
-        let known = choice.note.isEmpty ? nil : SuggestionEngine.exact(choice.note, in: places)
+        // Знакомое место — привычным написанием, как на экране ввода.
+        let known = choice.note.isEmpty ? nil : SuggestionEngine.exact(choice.note, in: suggestions)
         let expense = newExpense(amount: amount, currency: currency, categoryID: choice.categoryID,
                                  note: known?.note ?? choice.note, date: now,
-                                 payment: known?.payment ?? vault.lastPayment)
+                                 payment: payment ?? known?.payment ?? vault.lastPayment)
         var updated = vault
         Self.record(expense, in: &updated)
         do {
