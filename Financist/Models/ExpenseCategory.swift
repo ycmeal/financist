@@ -74,6 +74,58 @@ enum CategoryPalette {
         }
     }
 
+    /// Названия цветов — для VoiceOver.
+    static func title(named name: String) -> String {
+        switch name {
+        case "green": "Зелёный"
+        case "mint": "Мятный"
+        case "teal": "Бирюзовый"
+        case "cyan": "Голубой"
+        case "blue": "Синий"
+        case "indigo": "Индиго"
+        case "purple": "Фиолетовый"
+        case "pink": "Розовый"
+        case "red": "Красный"
+        case "orange": "Оранжевый"
+        case "yellow": "Жёлтый"
+        case "brown": "Коричневый"
+        default: "Серый"
+        }
+    }
+
+    /// Значки по темам — так их легче найти при правке категории. Вместе — ровно `symbols`.
+    struct SymbolGroup: Identifiable {
+        let title: String
+        let symbols: [String]
+        var id: String { title }
+    }
+
+    static let symbolGroups: [SymbolGroup] = [
+        SymbolGroup(title: "Еда", symbols: [
+            "cart.fill", "basket.fill", "fork.knife", "cup.and.saucer.fill", "takeoutbag.and.cup.and.straw.fill",
+            "wineglass.fill", "birthday.cake.fill", "carrot.fill", "fish.fill", "leaf.fill",
+        ]),
+        SymbolGroup(title: "В пути", symbols: [
+            "car.fill", "bus.fill", "tram.fill", "airplane", "fuelpump.fill", "parkingsign.circle.fill",
+        ]),
+        SymbolGroup(title: "Дом", symbols: [
+            "house.fill", "sofa.fill", "bolt.fill", "drop.fill", "flame.fill", "wifi", "phone.fill",
+            "antenna.radiowaves.left.and.right", "key.fill", "wrench.and.screwdriver.fill", "hammer.fill",
+        ]),
+        SymbolGroup(title: "Здоровье и уход", symbols: [
+            "cross.case.fill", "pills.fill", "heart.fill", "figure.walk", "dumbbell.fill", "scissors", "comb.fill",
+            "hands.and.sparkles.fill",
+        ]),
+        SymbolGroup(title: "Покупки и досуг", symbols: [
+            "bag.fill", "tshirt.fill", "shoe.fill", "gift.fill", "party.popper.fill", "film.fill", "book.fill",
+            "newspaper.fill", "graduationcap.fill", "pawprint.fill",
+        ]),
+        SymbolGroup(title: "Деньги и прочее", symbols: [
+            "creditcard.fill", "banknote.fill", "building.columns.fill", "briefcase.fill", "arrow.triangle.2.circlepath",
+            "sparkles", "star.fill", "ellipsis.circle.fill",
+        ]),
+    ]
+
     static let symbols = [
         "cart.fill", "basket.fill", "fork.knife", "cup.and.saucer.fill", "takeoutbag.and.cup.and.straw.fill",
         "wineglass.fill", "birthday.cake.fill", "carrot.fill", "fish.fill", "leaf.fill",

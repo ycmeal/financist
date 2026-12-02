@@ -266,48 +266,10 @@ struct IncomeListView: View {
     }
 }
 
-/// Настройки → «Источники дохода»: свои категории доходов — добавить, переименовать, удалить.
+/// Значок вверху «Доходов»: свои категории доходов — добавить, переименовать, удалить.
 struct IncomeSourcesView: View {
-    @Environment(AppStore.self) private var store
-    @State private var editing: ExpenseCategory?
-
     var body: some View {
-        List {
-            Section {
-                ForEach(store.vault.incomeSources) { source in
-                    Button { editing = source } label: {
-                        HStack(spacing: 12) {
-                            CategoryIcon(category: source)
-                            Text(source.name)
-                            Spacer(minLength: 0)
-                            let count = store.incomeCount(in: source.id)
-                            if count > 0 {
-                                Text("\(count)")
-                                    .foregroundStyle(.secondary)
-                                    .accessibilityLabel(Fmt.count(count, "доход", "дохода", "доходов"))
-                            }
-                        }
-                    }
-                    .tint(Color.primary)
-                }
-                .onDelete { offsets in
-                    store.deleteIncomeSources(ids: offsets.map { store.vault.incomeSources[$0].id })
-                }
-            } footer: {
-                Text("Например: «Аренда (Турция)», «Аренда (ОАЭ)», «АС». Если удалить источник, его доходы перейдут в «\(ExpenseCategory.otherName)».")
-            }
-        }
-        .warmListBackground()
-        .navigationTitle("Источники дохода")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    editing = ExpenseCategory(name: "", symbol: "house.fill", colorName: "teal")
-                } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("Новый источник дохода")
-            }
-        }
-        .sheet(item: $editing) { CategoryEditView(category: $0, income: true) }
+        // Те же «Категории», что и в настройках, — сразу на источниках дохода.
+        CategoriesView(kind: .income)
     }
 }
