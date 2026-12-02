@@ -17,3 +17,4 @@ Sources/FinancistCore/PixelCity.swift
 Sources/FinancistCore/PixelData.swift
 Sources/FinancistCore/AmountInput.swift
 Sources/FinancistCore/QuickAdd.swift
+Sources/FinancistCore/StatsDetails.swift

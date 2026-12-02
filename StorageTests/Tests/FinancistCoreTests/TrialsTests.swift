@@ -403,7 +403,8 @@ final class TrialsTests: XCTestCase {
     func testTappingTheReminderOpensThatTrialOnceDataIsOpen() async throws {
         let store = launch()
         let trial = addTrial(store, chargeIn: 1)
-        store.selectedTab = .settings
+        store.selectedTab = .stats
+        store.showingSettings = true
 
         UIApplication.shared.isProtectedDataAvailable = false
         let locked = AppStore()
@@ -415,9 +416,12 @@ final class TrialsTests: XCTestCase {
 
         UIApplication.shared.isProtectedDataAvailable = true
         store.consumeTrialRequest()
+        XCTAssertFalse(store.showingSettings, "Settings close first")
+        XCTAssertNil(TrialRequest.pending)
+        XCTAssertNil(store.trialToOpen, "…and the question waits until they are gone")
+        try await Task.sleep(nanoseconds: 800_000_000)
         XCTAssertEqual(store.trialToOpen, trial.id)
         XCTAssertEqual(store.selectedTab, .expenses)
-        XCTAssertNil(TrialRequest.pending)
     }
 
     // MARK: Decoding and texts

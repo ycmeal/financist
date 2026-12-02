@@ -6,7 +6,7 @@ struct PresetDay: Identifiable {
     var id: Date { date }
 }
 
-/// Календарь месяца в «Итогах»: дни подсвечены тем ярче, чем больше в них потрачено.
+/// Календарь месяца в «Итогах»: дни подсвечены тем ярче, чем больше в них потрачено, под числом — сумма дня.
 /// Нажатие на день показывает его траты ниже, повторное — прячет их. Месяц листается сверху «Итогов».
 struct SpendingCalendar: View {
     @Environment(AppStore.self) private var store
@@ -19,7 +19,7 @@ struct SpendingCalendar: View {
     var body: some View {
         let currency = store.displayCurrency
         let monthInterval = calendar.dateInterval(of: .month, for: month)!
-        let perDay = Dictionary(grouping: store.vault.expenses.filter { monthInterval.contains($0.date) }) {
+        let perDay = Dictionary(grouping: store.vault.expenses.filter { monthInterval.holds($0.date) }) {
             calendar.startOfDay(for: $0.date)
         }.mapValues { $0.total(in: currency).doubleValue }
         let maxDay = perDay.values.max() ?? 0
@@ -41,7 +41,8 @@ struct SpendingCalendar: View {
                         isSelected: isSelected,
                         isToday: calendar.isDateInToday(day),
                         isFuture: day > .now,
-                        amount: perDay[day].map { currency.format(Decimal($0).rounded(scale: 0)) })
+                        amount: perDay[day].map { currency.format(Decimal($0).rounded(scale: 0)) },
+                        compact: perDay[day].map { StatsDetails.compact(Decimal($0)) })
                     .onTapGesture {
                         guard day <= .now else { return }
                         withAnimation(.snappy) { selectedDay = isSelected ? nil : day }
@@ -76,13 +77,24 @@ private struct DayCell: View {
     let isToday: Bool
     let isFuture: Bool
     let amount: String?
-    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 40
+    /// Сумма дня коротко: «980», «1,4к».
+    let compact: String?
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 46
 
     var body: some View {
-        Text("\(Calendar.current.component(.day, from: day))")
-            .font(.body.weight(isSelected || isToday ? .bold : .regular))
-            .monospacedDigit()
-            .minimumScaleFactor(0.6)
+        VStack(spacing: 1) {
+            Text("\(Calendar.current.component(.day, from: day))")
+                .font(.body.weight(isSelected || isToday ? .bold : .semibold))
+                .monospacedDigit()
+                .minimumScaleFactor(0.6)
+            if let compact {
+                Text(compact)
+                    .font(.caption2.weight(.medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+        }
             .foregroundStyle(isSelected ? Color.white : isFuture ? Color.secondary.opacity(0.5) : isToday ? palette.accent : Color.primary)
             .frame(maxWidth: .infinity, minHeight: size)
             .background {

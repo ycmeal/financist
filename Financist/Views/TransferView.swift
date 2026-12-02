@@ -18,9 +18,13 @@ struct TransferView: View {
                 StepRow(number: 2, text: "Придумайте пароль и запишите его.")
                 StepRow(number: 3, text: "Отправьте файл на новый iPhone через AirDrop или сохраните в «Файлы».")
                 Button {
-                    password = ""
-                    passwordRepeat = ""
-                    askPassword = true
+                    // Файл — все траты сразу: сначала Face ID или код-пароль, даже без замка на входе.
+                    Task { @MainActor in
+                        guard await DeviceAuth.authenticate(reason: "Сохранить файл переноса") else { return }
+                        password = ""
+                        passwordRepeat = ""
+                        askPassword = true
+                    }
                 } label: {
                     Label("Сохранить файл", systemImage: "square.and.arrow.up")
                         .font(.headline)
@@ -67,26 +71,6 @@ struct TransferView: View {
                 }
             }
 
-            Section {
-                NavigationLink {
-                    SafetyCopiesView()
-                } label: {
-                    Label("Копии на этом iPhone", systemImage: "clock.arrow.circlepath")
-                }
-            } footer: {
-                Text("Financist сам хранит копии на телефоне: каждый день, каждую неделю и перед обновлениями. Из них можно вернуть траты.")
-            }
-
-            Section {
-                Button {
-                    ShareFile.cleanUp()
-                    shareFile = ShareFile.write(store.csv(), name: "Financist \(Self.today).csv")
-                } label: {
-                    Label("Таблица для Excel", systemImage: "tablecells")
-                }
-            } footer: {
-                Text("Таблица не зашифрована — делитесь ей осторожно.")
-            }
         }
         .warmListBackground()
         .navigationTitle("Перенос")

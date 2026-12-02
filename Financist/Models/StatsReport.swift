@@ -90,7 +90,7 @@ struct StatsReport {
         self.currency = currency
         let iv = calendar.dateInterval(of: period.component, for: anchor) ?? DateInterval(start: anchor, duration: 86_400)
         interval = iv
-        let items = all.filter { $0.date >= iv.start && $0.date < iv.end }.sorted { $0.date > $1.date }
+        let items = all.filter { iv.holds($0.date) }.sorted { $0.date > $1.date }
         expenses = items
         let sum = items.total(in: currency)
         total = sum
@@ -147,14 +147,15 @@ struct StatsReport {
             .prefix(5)
             .map { $0 }
 
-        // Сравнение с тем же отрезком прошлого периода — честно для незаконченного месяца.
+        // Сравнение — как в разделе «Сравнение»: закончившийся период со всем прошлым,
+        // незаконченный — с теми же днями прошлого.
         let elapsedEnd = min(iv.end, now)
         let isPartial = elapsedEnd < iv.end
         var trend: Insight?
         var growth: Insight?
-        if let prevStart = calendar.date(byAdding: period.component, value: -1, to: iv.start) {
-            let prevEnd = prevStart.addingTimeInterval(elapsedEnd.timeIntervalSince(iv.start))
-            let prev = all.filter { $0.date >= prevStart && $0.date < prevEnd }
+        if let span = StatsDetails.previousSpan(of: iv, component: period.component, now: now, calendar: calendar) {
+            let prevStart = span.start
+            let prev = all.filter { span.holds($0.date) }
             let prevTotal = prev.total(in: currency)
             if prevTotal > 0 && sum > 0 {
                 let compare: String
@@ -187,10 +188,7 @@ struct StatsReport {
 
         var insights: [Insight] = []
         if sum > 0 {
-            let days = max(1, Int((elapsedEnd.timeIntervalSince(iv.start) / 86_400).rounded(.up)))
-            insights.append(Insight(symbol: "calendar", color: .blue,
-                                    text: "В среднем \(currency.format((sum / Decimal(days)).rounded(scale: 2))) в день"))
-
+            // «В среднем в день» и «дни без трат» — плитками под кольцом, здесь их не повторяем.
             if let top = byCategory.first, byCategory.count > 1 {
                 insights.append(Insight(symbol: top.category.symbol, color: top.category.color,
                                         text: "Больше всего — \(top.category.name), \(Fmt.percent(top.share))"))
@@ -221,12 +219,6 @@ struct StatsReport {
                     insights.append(Insight(symbol: "calendar.badge.clock", color: .purple,
                                             text: "Чаще всего тратите по \(RuDate.weekdaysDative[day])"))
                 }
-            }
-
-            let quietDays = days - perDay.count
-            if quietDays > 0 {
-                insights.append(Insight(symbol: "leaf.fill", color: .green,
-                                        text: "\(Fmt.count(quietDays, "день", "дня", "дней")) без трат"))
             }
 
             if byCurrency.count > 1 {

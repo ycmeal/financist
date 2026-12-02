@@ -127,7 +127,7 @@ struct ExpenseFormView: View {
                     dismiss()
                 }
             } message: {
-                Text("Её можно будет вернуть в течение \(DeletedExpense.keepDays) дней: Настройки → Недавно удалённые.")
+                Text("Её можно будет вернуть в течение \(DeletedExpense.keepDays) дней: Настройки → Данные и перенос → Недавно удалённые.")
             }
             .sheet(item: $newCategory) { category in
                 CategoryEditView(category: category) { saved in
