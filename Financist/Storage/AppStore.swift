@@ -60,6 +60,10 @@ final class AppStore {
     /// Сохраняем только после успешного открытия — иначе можно затереть настоящие данные пустыми.
     private var canSave = false
 
+    /// Одно хранилище на всё приложение: и экраны, и «Быстрая трата» из системного окна работают с ним.
+    /// Вторая копия данных в памяти при сохранении затёрла бы траты первой.
+    static let shared = AppStore()
+
     init() {}
 
     private static var buildTag: String {
@@ -185,6 +189,9 @@ final class AppStore {
     private func finishLoading() {
         loadState = .ready
         canSave = true
+        // Замок — сразу при открытии данных, а не когда появится экран. «Быстрая трата» открывает данные
+        // в фоне, без экрана; потом приложение должно открыться закрытым.
+        if vault.lockEnabled { isLocked = true }
         var changed = vault.purgeOldTrash()
         // Старым данным — категория «Подписка»; оставленным подпискам, у которых настал день, — трата.
         if vault.ensureSubscriptionCategory() { changed = true }
@@ -295,18 +302,23 @@ final class AppStore {
     // MARK: Траты
 
     func upsert(_ expense: Expense) {
+        Self.record(expense, in: &vault)
+        persist()
+    }
+
+    /// Трата в данных: изменённая — на своё место, новая — в конец, и её валюта и способ оплаты
+    /// подставятся в следующую.
+    private static func record(_ expense: Expense, in vault: inout Vault) {
         if let index = vault.expenses.firstIndex(where: { $0.id == expense.id }) {
             vault.expenses[index] = expense
-        } else {
-            vault.expenses.append(expense)
-            // Запоминаем выбор валюты и способа оплаты для следующей траты.
-            vault.inputCurrency = expense.currency
-            if let payment = expense.payment { vault.lastPayment = payment }
-            vault.recentCurrencies.removeAll { $0 == expense.currency }
-            vault.recentCurrencies.insert(expense.currency, at: 0)
-            vault.recentCurrencies = Array(vault.recentCurrencies.prefix(4))
+            return
         }
-        persist()
+        vault.expenses.append(expense)
+        vault.inputCurrency = expense.currency
+        if let payment = expense.payment { vault.lastPayment = payment }
+        vault.recentCurrencies.removeAll { $0 == expense.currency }
+        vault.recentCurrencies.insert(expense.currency, at: 0)
+        vault.recentCurrencies = Array(vault.recentCurrencies.prefix(4))
     }
 
     /// Новая трата из ввода: с курсами своего дня. Если их ещё нет, трата помечается «уточнится»
@@ -314,12 +326,19 @@ final class AppStore {
     @discardableResult
     func addExpense(amount: Decimal, currency: Currency, categoryID: UUID, note: String, date: Date,
                     payment: PaymentMethod? = nil) -> Expense {
-        let day = ratesForDay(date, currency: currency)
-        let expense = Expense(date: date, amount: amount, currency: currency, categoryID: categoryID,
-                              note: note.trimmingCharacters(in: .whitespacesAndNewlines),
-                              rates: day.rates, ratesPending: !day.exact, payment: payment)
+        let expense = newExpense(amount: amount, currency: currency, categoryID: categoryID, note: note,
+                                 date: date, payment: payment)
         upsert(expense)
         return expense
+    }
+
+    /// Трата с курсами своего дня — ещё не записанная.
+    private func newExpense(amount: Decimal, currency: Currency, categoryID: UUID, note: String, date: Date,
+                            payment: PaymentMethod?) -> Expense {
+        let day = ratesForDay(date, currency: currency)
+        return Expense(date: date, amount: amount, currency: currency, categoryID: categoryID,
+                       note: note.trimmingCharacters(in: .whitespacesAndNewlines),
+                       rates: day.rates, ratesPending: !day.exact, payment: payment)
     }
 
     /// Удаление не навсегда: трата 30 дней лежит в «Недавно удалённых», а пока внизу плашка —
@@ -486,6 +505,54 @@ final class AppStore {
         vault.expenses
             .filter { Calendar.current.isDate($0.date, equalTo: now, toGranularity: .month) }
             .total(in: currency)
+    }
+
+    // MARK: Быстрая трата (системное окно iPhone)
+
+    /// Можно ли сейчас отвечать системному окну: данные открыты и iPhone не заблокирован.
+    /// Открытые траты остаются в памяти и после блокировки — тогда их показывать нельзя.
+    func readyForQuickAdd() -> Bool {
+        // Открываем только из «ждём»: если файл не прочитался, не перечитываем его на каждую набранную букву.
+        if loadState == .waiting { loadIfNeeded() }
+        return loadState == .ready && UIApplication.shared.isProtectedDataAvailable
+    }
+
+    /// Строки списка «На что?» для системного окна: свои частые места, категории по частоте, поиск — как
+    /// на экране ввода. И при включённом входе по Face ID тоже: это названия без сумм, а iPhone перед этим
+    /// разблокируют. Пока iPhone заблокирован или данные не открыты — пусто.
+    func quickChoices(matching query: String) -> [QuickAdd.Choice] {
+        guard readyForQuickAdd() else { return [] }
+        return QuickAdd.choices(matching: query, categories: categoriesByUsage, places: suggestions,
+                                near: vault.inputCurrency)
+    }
+
+    /// Записывает быструю трату: сегодня, сейчас, в выбранной валюте или в валюте прошлой траты.
+    /// Способ оплаты — выбранный; если его нет (команда без вопроса), как в прошлый раз в этом месте или вообще.
+    /// Сначала на диск, потом в память: не записалось — не записано нигде, и повтор не задвоит трату.
+    /// Ничего не пишет, если iPhone заблокирован, данные не прочитались, сумма или выбор не годятся.
+    @discardableResult
+    func quickAdd(amount value: Double, choiceID: String, currency: Currency?, payment: PaymentMethod? = nil,
+                  now: Date = .now) throws -> Expense {
+        guard readyForQuickAdd() else { throw QuickAdd.Failure.notReady }
+        guard let choice = QuickAdd.Choice(id: choiceID),
+              vault.categories.contains(where: { $0.id == choice.categoryID })
+        else { throw QuickAdd.Failure.unknownChoice }
+        let currency = currency ?? vault.inputCurrency
+        guard let amount = QuickAdd.amount(value, currency: currency) else { throw QuickAdd.Failure.badAmount }
+        // Знакомое место — привычным написанием, как на экране ввода.
+        let known = choice.note.isEmpty ? nil : SuggestionEngine.exact(choice.note, in: suggestions)
+        let expense = newExpense(amount: amount, currency: currency, categoryID: choice.categoryID,
+                                 note: known?.note ?? choice.note, date: now,
+                                 payment: payment ?? known?.payment ?? vault.lastPayment)
+        var updated = vault
+        Self.record(expense, in: &updated)
+        do {
+            try commit(updated)
+        } catch {
+            throw QuickAdd.Failure.notSaved
+        }
+        refreshReminders()
+        return expense
     }
 
     // MARK: Доходы

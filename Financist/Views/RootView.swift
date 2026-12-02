@@ -14,8 +14,12 @@ struct RootView: View {
         @Bindable var store = store
         Group {
             switch store.loadState {
-            case .ready:
+            case .ready where didStart:
                 tabs
+            case .ready:
+                // Данные открыты, а замок ещё не поставлен (открыла «Быстрая трата» в фоне) — ни кадра трат
+                // до `start()`: он поставит замок и тогда покажет вкладки.
+                store.palette.background.ignoresSafeArea()
             case .waiting:
                 // iPhone ещё заблокирован или данные открываются — показываем только фон.
                 ProgressView()
@@ -26,7 +30,12 @@ struct RootView: View {
             }
         }
         .sheet(item: $store.pendingRestore) { RestoreView(data: $0.data) }
-        .onAppear { store.loadIfNeeded() }
+        .onAppear {
+            store.loadIfNeeded()
+            // Данные могли открыться ещё до экрана — «Быстрой тратой» в фоне. Тогда смены состояния
+            // экран не увидит, и без этого вызова приложение открылось бы без замка.
+            if store.loadState == .ready { start() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
             store.loadIfNeeded()
         }
@@ -54,6 +63,8 @@ struct RootView: View {
                 // Открыть данные, если ещё не открыты; досохранить; обновить копии и напоминания.
                 store.appBecameActive()
                 if store.isLocked { authenticate() }
+                // Последнюю быструю трату iOS запомнила для подсказок Siri уже после ответа — стираем.
+                Task { await QuickExpenseIntent.forgetDonations() }
                 Task { await store.refreshRates(force: false) }
             } else {
                 // Уходим в фон — последняя попытка сохранить, если раньше не вышло.
@@ -110,7 +121,7 @@ struct RootView: View {
                 .tabItem { Label("Настройки", systemImage: "gearshape") }
                 .tag(AppTab.settings)
         }
-        .glassTabBar()
+        // Панель вкладок не сворачивается при прокрутке: всегда на месте, её не надо искать.
         // Очень крупный шрифт ломает раскладку; самый крупный обычный размер iPhone ещё держит её.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }

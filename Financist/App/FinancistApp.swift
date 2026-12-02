@@ -5,7 +5,7 @@ import UserNotifications
 @main
 struct FinancistApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var store = AppStore()
+    @State private var store = AppStore.shared
 
     var body: some Scene {
         WindowGroup {

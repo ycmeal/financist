@@ -70,24 +70,6 @@ struct DisplayCurrencyMenu: View {
 }
 
 extension View {
-    /// В iOS 26 системная панель вкладок стеклянная (Liquid Glass) сама по себе — достаточно собрать
-    /// приложение в Xcode 26. Здесь только сворачиваем её при прокрутке вниз, как в стандартных приложениях.
-    /// В старых Xcode этой функции нет, поэтому код спрятан за проверкой версии компилятора.
-    @ViewBuilder
-    func glassTabBar() -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            self.tabBarMinimizeBehavior(.onScrollDown)
-        } else {
-            self
-        }
-        #else
-        self
-        #endif
-    }
-}
-
-extension View {
     /// Откуда «вырастает» экран (iOS 18): кнопка или строка. На iOS 17 — обычное появление.
     @ViewBuilder
     func zoomSource(_ id: some Hashable, in namespace: Namespace.ID) -> some View {
