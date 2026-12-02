@@ -52,6 +52,50 @@ struct AdaptiveRow<Content: View>: View {
     }
 }
 
+/// Шестерёнка слева вверху вкладок: настройки открываются шторкой поверх.
+struct SettingsButton: View {
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        Button { store.showingSettings = true } label: {
+            Image(systemName: "gearshape")
+        }
+        .accessibilityLabel("Настройки")
+    }
+}
+
+/// Размер текста в приложении. Их два, и оба закреплены: настройка шрифта в iPhone дальше на раскладку
+/// не влияет — плитки не встают друг под друга, строки не складываются.
+/// Хранится в настройках приложения (не в тратах).
+enum TextSize: String, CaseIterable, Identifiable {
+    /// Крупный, если в iPhone выбран шрифт крупнее обычного, иначе обычный.
+    case auto
+    case normal
+    /// Примерно на 20% крупнее обычного.
+    case large
+
+    static let storageKey = "textSize"
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .auto: "Как в iPhone"
+        case .normal: "Обычный"
+        case .large: "Крупный"
+        }
+    }
+
+    /// Размер для всего приложения: обычный — стандартный размер iOS, крупный — на две ступени больше.
+    func resolved(system: DynamicTypeSize) -> DynamicTypeSize {
+        switch self {
+        case .auto: system > .large ? .xxLarge : .large
+        case .normal: .large
+        case .large: .xxLarge
+        }
+    }
+}
+
 struct DisplayCurrencyMenu: View {
     @Environment(AppStore.self) private var store
 

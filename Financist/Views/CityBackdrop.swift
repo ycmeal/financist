@@ -4,10 +4,19 @@ import SwiftUI
 /// Место — страны, где тратили в последний раз (у каждой страны свои места, с каждым входом — следующее),
 /// небо, солнце, луна и звёзды — по часам телефона, флаг — нарисованный вручную флаг этой страны.
 /// Внизу картинка плавно уходит в фон экрана. Если включено «Уменьшение движения», картинка не шевелится.
+/// Шапка ниже самой картинки: город виден целиком, а лишнее небо сверху обрезается.
 struct CityBackdrop: View {
     let place: Place?
     /// Номер входа в приложение: с каждым входом — следующее место страны.
     let visit: Int
+    /// Высота шапки от самого верха экрана — см. `height(forWidth:)`.
+    let height: CGFloat
+
+    /// Шапка — две трети ширины экрана (на обычном iPhone около 260 pt вместо 340 у целой картинки):
+    /// сразу под городом начинаются итоги.
+    static func height(forWidth width: CGFloat) -> CGFloat {
+        (width * 0.67).rounded()
+    }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.palette) private var palette
@@ -25,8 +34,12 @@ struct CityBackdrop: View {
                     .resizable()
                     .interpolation(.none)
                     .aspectRatio(CGFloat(PixelCity.cols) / CGFloat(PixelCity.rows), contentMode: .fit)
+                    // Во всю ширину и в полный рост — лишнее небо сверху обрежет рамка ниже.
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .frame(height: height, alignment: .bottom)
+        .clipped()
         // В тёмной теме картинка приглушена, а под строкой состояния — лёгкая дымка цвета фона,
         // чтобы часы и батарея читались на любом небе.
         .overlay { if scheme == .dark { Color.black.opacity(0.28) } }
@@ -58,7 +71,7 @@ struct CityBackdrop: View {
     }
 }
 
-/// Приветствие на небе: «Добрый день», день недели и страна с курсом местной валюты.
+/// Приветствие на небе: «Добрый день», примерный баланс и страна с курсом местной валюты.
 /// На светлом небе текст тёмный, на тёмном — белый.
 struct CityGreeting: View {
     @Environment(AppStore.self) private var store
@@ -70,29 +83,22 @@ struct CityGreeting: View {
             let now = context.date
             let part = DayPart(now)
             let onLightSky = (part == .day || part == .dawn) && scheme == .light
-            VStack(alignment: .leading, spacing: 3) {
+            // Три строки, чтобы уместиться в небе над городом: приветствие, примерный баланс, курс.
+            VStack(alignment: .leading, spacing: 2) {
                 Text(RuDate.greeting(now))
                     .font(.title.weight(.bold))
-                Text(RuDate.weekdayAndDay(now))
-                    .font(.subheadline.weight(.medium))
+                if let balance = store.balance {
+                    let amount = store.displayCurrency.format(balance.balance.rounded(scale: 0))
+                    Text("Баланс ≈ \(amount)")
+                        .font(.headline)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .accessibilityLabel("Примерный баланс \(amount)")
+                }
                 if let line = placeLine {
                     Text(line)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.subheadline.weight(.medium))
                         .monospacedDigit()
-                }
-                // Примерный баланс — под курсом и крупнее его.
-                if let balance = store.balance {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Примерный баланс")
-                            .font(.caption.weight(.semibold))
-                            .opacity(0.85)
-                        Text(store.displayCurrency.format(balance.balance.rounded(scale: 0)))
-                            .font(.title2.weight(.bold))
-                            .monospacedDigit()
-                            .contentTransition(.numericText())
-                    }
-                    .padding(.top, 6)
-                    .accessibilityElement(children: .combine)
                 }
             }
             .foregroundStyle(onLightSky ? Color(red: 0.11, green: 0.2, blue: 0.31) : Color.white)

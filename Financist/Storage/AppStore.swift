@@ -47,6 +47,8 @@ final class AppStore {
 
     // Навигация: виджет открывает ввод траты, AirDrop — восстановление.
     var selectedTab: AppTab = .expenses
+    /// Настройки — шторкой из шестерёнки вверху любой вкладки.
+    var showingSettings = false
     var isAddingExpense = false
     var pendingRestore: PendingRestore?
     /// Пробная подписка, вопрос о которой надо открыть (нажали на напоминание).
@@ -251,6 +253,7 @@ final class AppStore {
     func consumeAddRequest() {
         guard AddRequest.pending else { return }
         AddRequest.pending = false
+        showingSettings = false
         selectedTab = .expenses
         isAddingExpense = true
     }
@@ -258,6 +261,7 @@ final class AppStore {
     func consumeTrialRequest() {
         guard loadState == .ready, let id = TrialRequest.pending else { return }
         TrialRequest.pending = nil
+        showingSettings = false
         selectedTab = .expenses
         trialToOpen = id
     }
@@ -270,6 +274,7 @@ final class AppStore {
             // Копию из AirDrop (папка Inbox) больше не храним.
             if url.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: url) }
         } else if url.scheme == "financist" && url.host == "add" {
+            showingSettings = false
             selectedTab = .expenses
             isAddingExpense = true
         }
@@ -1056,6 +1061,7 @@ final class AppStore {
     }
 }
 
+/// Вкладки. Настроек среди них нет: они открываются шестерёнкой (`showingSettings`).
 enum AppTab: Hashable {
-    case expenses, incomes, stats, settings
+    case expenses, incomes, stats
 }

@@ -7,6 +7,7 @@ struct StatsView: View {
             StatsContent(period: .month, anchor: .now)
                 .navigationTitle("Итоги")
                 .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { SettingsButton() }
                     ToolbarItem(placement: .topBarTrailing) { DisplayCurrencyMenu() }
                 }
         }

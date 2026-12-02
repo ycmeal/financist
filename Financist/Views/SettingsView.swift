@@ -1,7 +1,10 @@
 import SwiftUI
 
+/// Настройки — шторкой из шестерёнки вверху вкладок.
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(TextSize.storageKey) private var textSize: TextSize = .auto
     @State private var confirmWipe = false
     @State private var confirmWipeAgain = false
 
@@ -17,6 +20,13 @@ struct SettingsView: View {
                             SettingsLabel("Оформление", symbol: "paintpalette.fill", color: "orange")
                         }
                     }
+                    Picker(selection: $textSize) {
+                        ForEach(TextSize.allCases) { Text($0.title).tag($0) }
+                    } label: {
+                        SettingsLabel("Размер текста", symbol: "textformat.size", color: "blue")
+                    }
+                } footer: {
+                    Text("Крупный — примерно на 20% больше обычного. Дальше текст не растёт, даже если в iPhone выбран шрифт ещё крупнее: так ничего не съезжает.")
                 }
 
                 Section {
@@ -114,6 +124,14 @@ struct SettingsView: View {
             }
             .warmListBackground()
             .navigationTitle("Настройки")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Готово") { dismiss() }
+                }
+            }
+            // Файл переноса, открытый отсюда (или пришедший по AirDrop, пока открыты настройки).
+            .sheet(item: $store.pendingRestore) { RestoreView(data: $0.data) }
             // Два шага, чтобы не стереть всё случайным касанием.
             .confirmationDialog("Удалить все траты и категории?", isPresented: $confirmWipe, titleVisibility: .visible) {
                 Button("Удалить всё", role: .destructive) { confirmWipeAgain = true }

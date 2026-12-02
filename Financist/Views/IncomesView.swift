@@ -35,8 +35,9 @@ struct IncomesView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .principal) { Text("") }
-        ToolbarItem(placement: .topBarLeading) { DisplayCurrencyMenu() }
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .topBarLeading) { SettingsButton() }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            DisplayCurrencyMenu()
             NavigationLink { IncomeSourcesView() } label: { Image(systemName: "square.grid.2x2") }
                 .accessibilityLabel("Источники дохода")
         }
@@ -71,7 +72,8 @@ struct IncomesView: View {
         }
         .contentMargins(.top, 0, for: .scrollContent)
         .background(alignment: .top) {
-            CityBackdrop(place: place, visit: store.headerVisit)
+            CityBackdrop(place: place, visit: store.headerVisit,
+                         height: CityBackdrop.height(forWidth: geo.size.width))
                 .ignoresSafeArea(edges: .top)
         }
         .warmListBackground()
@@ -94,8 +96,7 @@ struct IncomesView: View {
 
     /// Как на «Тратах»: итоги начинаются там, где картинка уходит в фон.
     private func greetingHeight(_ geo: GeometryProxy) -> CGFloat {
-        let city = geo.size.width * CGFloat(PixelCity.rows) / CGFloat(PixelCity.cols)
-        return max(110, city - geo.safeAreaInsets.top - 34)
+        max(96, CityBackdrop.height(forWidth: geo.size.width) - geo.safeAreaInsets.top - 34)
     }
 
     private func incomeButton(_ income: Income) -> some View {
@@ -166,7 +167,6 @@ private struct IncomeSummaryHeader: View {
             .accessibilityLabel("Добавить доход")
         }
         .padding(.horizontal, 4)
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 

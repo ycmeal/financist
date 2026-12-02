@@ -103,7 +103,8 @@ struct ExpensesView: View {
                 }
                 .contentMargins(.top, 0, for: .scrollContent)
                 .background(alignment: .top) {
-                    CityBackdrop(place: place, visit: store.headerVisit)
+                    CityBackdrop(place: place, visit: store.headerVisit,
+                                 height: CityBackdrop.height(forWidth: geo.size.width))
                         .ignoresSafeArea(edges: .top)
                 }
                 .warmListBackground()
@@ -114,8 +115,9 @@ struct ExpensesView: View {
             .toolbar {
                 // Заголовок не пишем: верх экрана — картинка; «Траты» и так на вкладке.
                 ToolbarItem(placement: .principal) { Text("") }
-                ToolbarItem(placement: .topBarLeading) { DisplayCurrencyMenu() }
+                ToolbarItem(placement: .topBarLeading) { SettingsButton() }
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    DisplayCurrencyMenu()
                     if !store.openTrials.isEmpty || !store.upcomingCharges.isEmpty {
                         Button("Подписки") { showingSubscriptions = true }
                     }
@@ -148,10 +150,9 @@ struct ExpensesView: View {
     }
 
     /// Высота строки с приветствием: итоги начинаются там, где город уходит в фон.
-    /// Город — 56/64 ширины экрана от самого верха; сверху его закрывают строка состояния и панель.
+    /// Шапка считается от самого верха экрана; сверху её закрывают строка состояния и панель.
     private func greetingHeight(_ geo: GeometryProxy) -> CGFloat {
-        let city = geo.size.width * CGFloat(PixelCity.rows) / CGFloat(PixelCity.cols)
-        return max(110, city - geo.safeAreaInsets.top - 34)
+        max(96, CityBackdrop.height(forWidth: geo.size.width) - geo.safeAreaInsets.top - 34)
     }
 
     private func expenseButton(_ expense: Expense) -> some View {
@@ -246,8 +247,6 @@ private struct SummaryHeader: View {
             .zoomSource("add", in: zoom)
         }
         .padding(.horizontal, 4)
-        // Шрифт растёт вместе с настройками iPhone, но умеренно: иначе плитки и кнопка разъезжаются.
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 

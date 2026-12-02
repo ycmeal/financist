@@ -5,6 +5,9 @@ import UIKit
 struct RootView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
+    /// Шрифт, выбранный в iPhone: по нему «Как в iPhone» выбирает обычный или крупный размер.
+    @Environment(\.dynamicTypeSize) private var systemTypeSize
+    @AppStorage(TextSize.storageKey) private var textSize: TextSize = .auto
     @State private var didStart = false
     @State private var isAuthenticating = false
     @State private var offerLock = false
@@ -29,7 +32,9 @@ struct RootView: View {
                 LoadFailedView(failure: failure)
             }
         }
-        .sheet(item: $store.pendingRestore) { RestoreView(data: $0.data) }
+        // Пока открыты настройки, файл переноса показывают они (`SettingsView`): две шторки сразу iOS не покажет.
+        .sheet(item: Binding(get: { store.showingSettings ? nil : store.pendingRestore },
+                             set: { store.pendingRestore = $0 })) { RestoreView(data: $0.data) }
         .onAppear {
             store.loadIfNeeded()
             // Данные могли открыться ещё до экрана — «Быстрой тратой» в фоне. Тогда смены состояния
@@ -103,6 +108,8 @@ struct RootView: View {
                 Text("")
             }
         }
+        // Один из двух закреплённых размеров текста — снаружи всего, чтобы и шторки были того же размера.
+        .dynamicTypeSize(textSize.resolved(system: systemTypeSize))
     }
 
     private var tabs: some View {
@@ -117,13 +124,9 @@ struct RootView: View {
             StatsView()
                 .tabItem { Label("Итоги", systemImage: "chart.pie.fill") }
                 .tag(AppTab.stats)
-            SettingsView()
-                .tabItem { Label("Настройки", systemImage: "gearshape") }
-                .tag(AppTab.settings)
         }
         // Панель вкладок не сворачивается при прокрутке: всегда на месте, её не надо искать.
-        // Очень крупный шрифт ломает раскладку; самый крупный обычный размер iPhone ещё держит её.
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .sheet(isPresented: $store.showingSettings) { SettingsView() }
     }
 
     /// Запуск после того, как данные открыты: замок, отложенный ввод траты, курсы.
